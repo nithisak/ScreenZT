@@ -88,7 +88,9 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
             guard spoken.rawValue < Stage.near.rawValue else { return }
             spoken = .near
             // Arrival's "instruction" is the destination's name; say what happens instead.
-            speak("\(Self.inDistance(distance)) \(maneuver == .arrive ? Self.word(.arrive) : instruction)")
+            // Say "U-turn" even when Apple's text reads "turn right" (see NavigationEngine).
+            let what = maneuver == .arrive || maneuver == .uTurn ? Self.word(maneuver) : instruction
+            speak("\(Self.inDistance(distance)) \(what)")
         } else if distance <= farAt, v > 50 / 3.6 {
             guard spoken.rawValue < Stage.far.rawValue else { return }
             spoken = .far

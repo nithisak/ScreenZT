@@ -283,6 +283,7 @@ final class NavigationEngine: ObservableObject {
             self.routeCoordinates = Self.coordinates(of: route.polyline)
             self.routeCursor = 0
             self.publishedCursor = 0
+            self.maneuvers = [:]
             // Cache the map along the whole route in case the phone is locked for the ride.
             self.mapReady = false
             self.simDistance = 0   // a reroute starts from the simulated position
@@ -312,19 +313,20 @@ final class NavigationEngine: ObservableObject {
         // "Then" hint when the following maneuver comes within 400 m of this one.
         var then: DashManeuver?
         if !arriving, steps[stepIndex + 1].distance < 400 {
-            then = stepIndex + 2 < steps.count
-                ? (Self.maneuver(fromText: steps[stepIndex + 2].instructions)
-                    ?? Self.maneuver(into: steps[stepIndex + 1], outOf: steps[stepIndex + 2]))
-                : .arrive
+            then = stepIndex + 2 < steps.count ? maneuver(at: stepIndex + 2, of: steps) : .arrive
         }
         let nav = DashNav(
             instruction: arriving ? (destination?.name ?? "Destination") : steps[stepIndex + 1].instructions,
             distanceToTurn: toTurn, remaining: remaining, remainingTime: remainingTime,
             eta: Date().addingTimeInterval(remainingTime),
-            maneuver: arriving ? .arrive
-                : Self.maneuver(fromText: steps[stepIndex + 1].instructions)
-                    ?? Self.maneuver(into: steps[stepIndex], outOf: steps[stepIndex + 1]),
+            maneuver: arriving ? .arrive : maneuver(at: stepIndex + 1, of: steps),
             then: then)
+        // One line per upcoming maneuver, so a wrong arrow can be traced to Apple's text.
+        let stepKey = "\(ObjectIdentifier(route).hashValue)-\(stepIndex)"
+        if stepKey != loggedStep {
+            loggedStep = stepKey
+            onLog?("Next: \"\(nav.instruction)\" → \(nav.maneuver) in \(Int(toTurn)) m")
+        }
         state.update { $0.nav = nav }
         voice.update(key: "\(ObjectIdentifier(route).hashValue)-\(stepIndex)", maneuver: nav.maneuver,
                      instruction: nav.instruction, distance: toTurn, speed: max(0, loc.speed), then: then)
@@ -694,6 +696,54 @@ final class NavigationEngine: ObservableObject {
         return lastHeading
     }
 
+    // MARK: - Maneuvers
+
+    private var maneuvers: [Int: DashManeuver] = [:]
+    private var loggedStep = ""
+
+    /// The maneuver at the start of step `i`: Apple's wording first, then the geometry. A turn
+    /// that sends the route back the way it came is a U-turn whatever the text says — Thai
+    /// U-turn slots are often given as "turn right", or as two right turns a few metres apart.
+    private func maneuver(at i: Int, of steps: [MKRoute.Step]) -> DashManeuver {
+        if let known = maneuvers[i] { return known }
+        var m = Self.maneuver(fromText: steps[i].instructions)
+            ?? (i > 0 ? Self.maneuver(into: steps[i - 1], outOf: steps[i]) : .straight)
+        if m != .uTurn, m != .arrive, m != .straight {
+            // Look past the next maneuver only when it comes almost at once (the second half
+            // of a two-turn U-turn); otherwise two separate turns around a block would match.
+            let short = steps[i].distance < 40
+            let ahead = short ? 100 : min(100, max(20, steps[i].distance))
+            if let turn = Self.headingChange(at: Self.start(of: steps[i]).coordinate, in: routeCoordinates,
+                                             before: 30, after: ahead), abs(turn) > 150 {
+                m = .uTurn
+                if short, i + 1 < steps.count { maneuvers[i + 1] = .uTurn }
+            }
+        }
+        maneuvers[i] = m
+        return m
+    }
+
+    /// Change of direction (degrees, −180…180) from `before` metres ahead of the point to
+    /// `after` metres past it, along the route line.
+    private static func headingChange(at c: CLLocationCoordinate2D, in line: [CLLocationCoordinate2D],
+                                      before: Double, after: Double) -> Double? {
+        guard line.count > 2 else { return nil }
+        let pts = line.map { MKMapPoint($0) }
+        let p = MKMapPoint(c)
+        guard let k = pts.indices.min(by: { pts[$0].distance(to: p) < pts[$1].distance(to: p) }),
+              pts[k].distance(to: p) < 30 else { return nil }
+        var a = k, walked = 0.0
+        while a > 0, walked < before { walked += pts[a].distance(to: pts[a - 1]); a -= 1 }
+        var b = k
+        walked = 0
+        while b < pts.count - 1, walked < after { walked += pts[b].distance(to: pts[b + 1]); b += 1 }
+        guard a < k, b > k else { return nil }
+        var turn = bearing(pts[k], pts[b]) - bearing(pts[a], pts[k])
+        while turn > 180 { turn -= 360 }
+        while turn < -180 { turn += 360 }
+        return turn
+    }
+
     // MARK: - Geometry
 
     private static func offset(_ c: CLLocationCoordinate2D, meters: Double, bearing: Double) -> CLLocationCoordinate2D {
@@ -744,7 +794,7 @@ final class NavigationEngine: ObservableObject {
     private static func maneuver(fromText text: String) -> DashManeuver? {
         let t = text.lowercased()
         func has(_ words: String...) -> Bool { words.contains { t.contains($0) } }
-        if has("u-turn", "u turn", "กลับรถ") { return .uTurn }
+        if has("u-turn", "u turn", "uturn", "กลับรถ", "ยูเทิร์น", "กลับตัว", "กลับหลัง") { return .uTurn }
         if has("arrive", "destination", "ถึงจุดหมาย", "จุดหมายปลายทาง") { return .arrive }
         if has("slight left", "keep left", "bear left", "ชิดซ้าย", "เบี่ยงซ้าย", "เฉียงซ้าย") { return .slightLeft }
         if has("slight right", "keep right", "bear right", "ชิดขวา", "เบี่ยงขวา", "เฉียงขวา") { return .slightRight }
