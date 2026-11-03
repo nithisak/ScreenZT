@@ -160,37 +160,34 @@ enum DashRenderer {
         routeBlue.setFill(); arrow.fill()
     }
 
+    /// Compact next-turn badge: arrow and distance only (the street name stays on the phone),
+    /// so it covers as little of the map as possible. A following turn soon after shows as a
+    /// small second arrow inside the badge.
     private static func drawTurnBanner(_ nav: DashNav, in map: CGRect) {
         let pad = map.height * 0.04
-        let h = map.height * 0.24
-        let banner = CGRect(x: map.minX + pad, y: map.minY + pad, width: map.width * 0.66, height: h)
+        let h = map.height * 0.2
+        let distance = distanceText(nav.distanceToTurn)
+        let distanceFont = font(h * 0.46, .bold)
+        let distanceW = (distance as NSString).size(withAttributes: [.font: distanceFont]).width
+        let icon = h * 0.66
+        let thenW = nav.then == nil ? 0 : h * 0.7
+        let banner = CGRect(x: map.minX + pad, y: map.minY + pad,
+                            width: h * 0.18 + icon + h * 0.14 + distanceW + h * 0.24 + thenW, height: h)
         turnGreen.setFill()
-        UIBezierPath(roundedRect: banner, cornerRadius: h * 0.22).fill()
+        UIBezierPath(roundedRect: banner, cornerRadius: h * 0.24).fill()
 
-        let icon = h * 0.62
-        let iconRect = CGRect(x: banner.minX + h * 0.16, y: banner.midY - icon / 2, width: icon, height: icon)
+        let iconRect = CGRect(x: banner.minX + h * 0.18, y: banner.midY - icon / 2, width: icon, height: icon)
         symbol(nav.maneuver.symbol, in: iconRect, color: .white, weight: .bold)
-        let x = iconRect.maxX + h * 0.18
-        let w = banner.maxX - x - h * 0.16
-        let distanceFont = font(h * 0.36, .bold)
-        text(distanceText(nav.distanceToTurn),
-             CGRect(x: x, y: banner.minY + h * 0.1, width: w, height: distanceFont.lineHeight + 2), font: distanceFont)
-        text(nav.instruction, CGRect(x: x, y: banner.minY + h * 0.56, width: w, height: h * 0.36),
-             font: font(h * 0.2, .medium), color: UIColor(white: 1, alpha: 0.9))
+        text(distance, CGRect(x: iconRect.maxX + h * 0.14, y: banner.midY - distanceFont.lineHeight / 2,
+                              width: distanceW + 2, height: distanceFont.lineHeight + 2), font: distanceFont)
 
         guard let then = nav.then else { return }
-        let th = h * 0.5
-        let label = thai ? "แล้ว" : "Then"
-        let labelFont = font(th * 0.44, .semibold)
-        let labelW = (label as NSString).size(withAttributes: [.font: labelFont]).width
-        let pill = CGRect(x: banner.minX, y: banner.maxY + pad * 0.4,
-                          width: labelW + th * 1.3, height: th)
+        let chip = CGRect(x: banner.maxX - thenW, y: banner.minY + h * 0.14, width: thenW - h * 0.14, height: h * 0.72)
         thenGreen.setFill()
-        UIBezierPath(roundedRect: pill, cornerRadius: th * 0.3).fill()
-        text(label, CGRect(x: pill.minX + th * 0.25, y: pill.midY - labelFont.lineHeight / 2,
-                           width: labelW + 2, height: labelFont.lineHeight + 2), font: labelFont)
-        symbol(then.symbol, in: CGRect(x: pill.maxX - th * 0.85, y: pill.minY + th * 0.2,
-                                       width: th * 0.6, height: th * 0.6), color: .white, weight: .bold)
+        UIBezierPath(roundedRect: chip, cornerRadius: h * 0.18).fill()
+        let t = h * 0.42
+        symbol(then.symbol, in: CGRect(x: chip.midX - t / 2, y: chip.midY - t / 2, width: t, height: t),
+               color: .white, weight: .bold)
     }
 
     private static func drawTripPill(_ nav: DashNav, in map: CGRect) {
