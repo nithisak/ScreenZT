@@ -73,6 +73,7 @@ final class BridgeModel: ObservableObject {
         }
         keeper.onLocation = { [weak self] location in self?.nav.update(location) }
         nav.onLog = { [weak self] text in self?.note(text, "nav") }
+        nav.onEnded = { [weak self] in self?.updateKeeper() }
         music.onLog = { [weak self] text in self?.note(text, "music") }
 
         let info = Bundle.main.infoDictionary

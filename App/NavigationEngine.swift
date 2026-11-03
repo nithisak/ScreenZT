@@ -34,6 +34,9 @@ final class NavigationEngine: ObservableObject {
     /// True once the current route's map has been cached (safe to lock the phone).
     @Published private(set) var mapReady = false
     var onLog: ((String) -> Void)?
+    /// Navigation ended on its own (arrival), so the app can relax GPS.
+    var onEnded: (() -> Void)?
+    private var arrival: DispatchWorkItem?
     var isNavigating: Bool { destination != nil }
 
     private let state: DashState
@@ -145,6 +148,7 @@ final class NavigationEngine: ObservableObject {
     func navigate(to item: MKMapItem) {
         remember(item)
         onLog?("Navigate to \(item.name ?? "destination")")
+        arrival?.cancel(); arrival = nil
         destination = item
         results = []
         route = nil
@@ -222,6 +226,7 @@ final class NavigationEngine: ObservableObject {
     func stop() {
         if destination != nil { onLog?("Navigation stopped") }
         voice.stop()
+        arrival?.cancel(); arrival = nil
         destination = nil
         route = nil
         routeCoordinates = []
@@ -336,6 +341,18 @@ final class NavigationEngine: ObservableObject {
                      instruction: nav.instruction, distance: toTurn, speed: max(0, loc.speed), then: then)
         liveNav = nav
 
+        // Arrived: end navigation a few seconds after "you have arrived", like a car navigator.
+        if arriving, toTurn < 30, arrival == nil, let destination {
+            onLog?("Arrived at \(destination.name ?? "destination")")
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.destination === destination else { return }
+                self.stop()
+                self.onEnded?()
+            }
+            arrival = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
+            return
+        }
         let offCurrent = Self.distance(from: loc, to: steps[stepIndex]) > 60
         let offNext = arriving || Self.distance(from: loc, to: steps[stepIndex + 1]) > 60
         if offCurrent && offNext && Date().timeIntervalSince(lastReroute) > 15 {
@@ -668,7 +685,9 @@ final class NavigationEngine: ObservableObject {
             remaining -= seg
         }
         onLog?("Simulated ride reached the destination")
-        simulating = false
+        // Arrived: end the route too, or restoring the real position would reroute from home.
+        stop()
+        onEnded?()
     }
 
     /// Camera distance in metres: closer when slow, and zooming in as a turn comes up,

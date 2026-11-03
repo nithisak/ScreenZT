@@ -10,7 +10,7 @@ import UIKit
 final class MapTileCache {
     struct Key: Hashable {
         let x: Int, y: Int, dark: Bool
-        var file: String { "v2-z\(MapTileCache.zoom)-\(x)-\(y)-\(dark ? "d" : "l").jpg" }
+        var file: String { "v3-z\(MapTileCache.zoom)-\(x)-\(y)-\(dark ? "d" : "l").jpg" }
     }
 
     /// The dash map look, shared by live snapshots and cached tiles: muted colours so the
@@ -25,6 +25,8 @@ final class MapTileCache {
     /// Zoom 16 at 512 px gives about 1.2 m per pixel, close to the dash's own scale.
     static let zoom = 16
     static let tilePixels = 512
+    /// Extra pixels rendered on every side and cropped off (wider than the logo is tall).
+    private static let tileMargin = 72
     /// Tile edge in MKMapPoints (about 600 m in Thailand).
     static let tileSize = MKMapSize.world.width / Double(1 << zoom)
     private static let maxFiles = 3000
@@ -94,14 +96,23 @@ final class MapTileCache {
 
     private func render(_ key: Key) {
         let options = MKMapSnapshotter.Options()
+        // Snapshots carry the Apple Maps logo and "Legal" link in their bottom corners; on a
+        // map built from many tiles they showed up all over it. Render a margin around the
+        // tile and keep only the middle.
         let t = Self.tileSize
-        options.mapRect = MKMapRect(x: Double(key.x) * t, y: Double(key.y) * t, width: t, height: t)
-        options.size = CGSize(width: Self.tilePixels, height: Self.tilePixels)
+        let margin = Self.tileMargin
+        let edge = t * Double(margin) / Double(Self.tilePixels)
+        options.mapRect = MKMapRect(x: Double(key.x) * t - edge, y: Double(key.y) * t - edge,
+                                    width: t + edge * 2, height: t + edge * 2)
+        options.size = CGSize(width: Self.tilePixels + margin * 2, height: Self.tilePixels + margin * 2)
         options.scale = 1
         Self.style(options, dark: key.dark)
         let url = dir.appendingPathComponent(key.file)
         MKMapSnapshotter(options: options).start(with: .global(qos: .utility)) { [weak self] snapshot, error in
-            let ok = snapshot?.image.jpegData(compressionQuality: 0.75).map { (try? $0.write(to: url)) != nil } ?? false
+            let middle = snapshot?.image.cgImage?.cropping(to: CGRect(x: margin, y: margin,
+                                                                      width: Self.tilePixels, height: Self.tilePixels))
+            let ok = middle.flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.75) }
+                .map { (try? $0.write(to: url)) != nil } ?? false
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.inFlight -= 1
