@@ -55,7 +55,7 @@ enum DashRenderer {
         let inner = safe.insetBy(dx: gap, dy: gap)
         switch layout.mode {
         case .mapOnly: return Rects(content: content, safe: safe, map: inner, side: .zero)
-        case .musicOnly, .lyricsOnly: return Rects(content: content, safe: safe, map: .zero, side: inner)
+        case .musicOnly, .lyricsOnly, .eco: return Rects(content: content, safe: safe, map: .zero, side: inner)
         case .split, .dashboard: break
         }
         if inner.width >= inner.height {
@@ -86,7 +86,9 @@ enum DashRenderer {
         defer { UIGraphicsPopContext(); ctx.restoreGState() }
 
         let r = rects(frame: size, layout: s.layout)
-        if s.layout.mode == .lyricsOnly {
+        if s.layout.mode == .eco {
+            drawEco(s, in: r.side)
+        } else if s.layout.mode == .lyricsOnly {
             drawLyricsOnly(s, in: r.side)
             if let nav = s.nav { drawMiniTurn(nav, in: r.side) }
         } else if s.layout.mode == .dashboard {
@@ -425,11 +427,65 @@ enum DashRenderer {
         UIGraphicsGetCurrentContext()?.restoreGState()
     }
 
-    /// Lyrics only: black screen, the line being sung in white, centred, sized to fit one line.
+    /// Eco: black screen, white text, no map or artwork. Nothing to snapshot or blur, and the
+    /// stream drops to a few frames a second (see CarbitBridge), so it's the cheapest view.
+    private static func drawEco(_ s: DashSnapshot, in rect: CGRect) {
+        UIColor.black.setFill(); UIRectFill(rect)
+        let h = rect.height
+        var bottom = rect.maxY
+        if let m = s.music, !m.title.isEmpty {
+            let f = font(h * 0.075, .medium)
+            bottom = rect.maxY - h * 0.05 - f.lineHeight
+            text("♪ " + (m.artist.isEmpty ? m.title : "\(m.title) · \(m.artist)"),
+                 CGRect(x: rect.minX + h * 0.1, y: bottom, width: rect.width - h * 0.2, height: f.lineHeight + 2),
+                 font: f, color: dim, align: .center)
+        }
+        let area = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: bottom - rect.minY)
+        guard let nav = s.nav else {
+            let big = font(area.height * 0.36, .bold)
+            text(clock.string(from: Date()), CGRect(x: area.minX, y: area.midY - big.lineHeight / 2,
+                                                   width: area.width, height: big.lineHeight + 2), font: big, align: .center)
+            return
+        }
+        let now = nav.distanceToTurn < 30 && nav.maneuver != .arrive
+        let distance = now ? (thai ? "ตอนนี้" : "Now") : distanceText(nav.distanceToTurn)
+        let big = font(area.height * 0.3, .bold)
+        let distanceW = (distance as NSString).size(withAttributes: [.font: big]).width
+        let icon = area.height * 0.42
+        let gap = icon * 0.25
+        let total = icon + gap + distanceW
+        let x0 = area.midX - total / 2
+        let top = area.minY + area.height * 0.12
+        symbol(nav.maneuver.symbol, in: CGRect(x: x0, y: top, width: icon, height: icon), color: .white, weight: .bold)
+        text(distance, CGRect(x: x0 + icon + gap, y: top + icon / 2 - big.lineHeight / 2,
+                              width: distanceW + 2, height: big.lineHeight + 2), font: big)
+        if !now, nav.distanceToTurn < approach {
+            let barH = max(3, area.height * 0.022)
+            let track = CGRect(x: x0, y: top + icon + area.height * 0.06, width: total, height: barH)
+            UIColor(white: 1, alpha: 0.2).setFill()
+            UIBezierPath(roundedRect: track, cornerRadius: barH / 2).fill()
+            var left = track
+            left.size.width = track.width * CGFloat(max(0, min(1, nav.distanceToTurn / approach)))
+            UIColor.white.setFill()
+            UIBezierPath(roundedRect: left, cornerRadius: barH / 2).fill()
+        }
+        let minutes = max(1, Int((nav.remainingTime / 60).rounded()))
+        let time = minutes >= 60
+            ? (thai ? "\(minutes / 60) ชม. \(minutes % 60) นาที" : "\(minutes / 60) h \(minutes % 60) min")
+            : (thai ? "\(minutes) นาที" : "\(minutes) min")
+        let small = font(area.height * 0.1, .medium)
+        text("\(time) · \(distanceText(nav.remaining)) · \(clock.string(from: nav.eta))",
+             CGRect(x: area.minX, y: area.maxY - small.lineHeight - area.height * 0.06,
+                    width: area.width, height: small.lineHeight + 2), font: small, color: dim, align: .center)
+    }
+
+
+    /// Lyrics only: black screen, the line being sung in white, centred, sized to fit one line,
+    /// with the song at the bottom.
     private static func drawLyricsOnly(_ s: DashSnapshot, in rect: CGRect) {
         UIColor.black.setFill(); UIRectFill(rect)
         let h = rect.height
-        let area = rect.insetBy(dx: h * 0.1, dy: h * 0.08)
+        var area = rect.insetBy(dx: h * 0.1, dy: h * 0.08)
         guard let m = s.music else {
             centered("♪", in: area, font: font(h * 0.14, .bold), color: UIColor(white: 1, alpha: 0.3))
             return
@@ -443,6 +499,13 @@ enum DashRenderer {
                  font: font(h * 0.07, .medium), color: UIColor(white: 1, alpha: 0.5), align: .center)
             return
         }
+        // Song name along the bottom, so it is clear what is playing between lines.
+        let foot = font(h * 0.065, .medium)
+        let footY = rect.maxY - h * 0.05 - foot.lineHeight
+        text(m.artist.isEmpty ? m.title : "\(m.title) · \(m.artist)",
+             CGRect(x: area.minX, y: footY, width: area.width, height: foot.lineHeight + 2),
+             font: foot, color: UIColor(white: 1, alpha: 0.45), align: .center)
+        area.size.height = footY - h * 0.03 - area.minY
         let t = m.elapsed(at: Date()) + 0.3
         let line = lines.last(where: { $0.time <= t })?.text ?? ""
         if line.isEmpty {

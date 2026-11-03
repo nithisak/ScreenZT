@@ -376,6 +376,11 @@ final class CarbitBridge {
                     // Full rate only while navigating or moving; the dash barely changes otherwise.
                     source.frameInterval = {
                         let s = dash.snapshot
+                        // Eco: ~3 fps near a turn, 2 fps navigating, 1 fps (the clock) otherwise.
+                        if s.layout.mode == .eco {
+                            guard let nav = s.nav else { return 10 }
+                            return nav.distanceToTurn < 400 ? 3 : 5
+                        }
                         return s.nav != nil || (s.speedKmh ?? 0) > 5 ? 1 : 3
                     }
                 }

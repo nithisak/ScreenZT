@@ -288,6 +288,13 @@ private struct LayoutThumbnail: View {
                     block(map, x: gap, y: gap, w: w - gap * 2, h: h - gap * 2, icon: "map.fill")
                 case .musicOnly:
                     block(music, x: gap, y: gap, w: w - gap * 2, h: h - gap * 2, icon: "music.note")
+                case .eco:
+                    VStack(spacing: 2) {
+                        Text("↰ 300 ม.").font(.system(size: 12, weight: .bold))
+                        Text("♪ เพลง").font(.system(size: 8)).foregroundStyle(.gray)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: w, height: h)
                 case .lyrics:
                     Text("ท่อนที่ร้อง ♪")
                         .font(.system(size: 11, weight: .bold))
@@ -325,20 +332,22 @@ private struct MusicSettings: View {
 
     var body: some View {
         Section {
-            if LyricsService.isAvailable {
+            Toggle(isOn: $music.enabled) { Label("Music on the dash", systemImage: "music.note") }
+            if music.enabled, LyricsService.isAvailable {
                 Toggle("Show lyrics on the dash", isOn: $music.showLyrics)
             }
-            if music.spotifyLinked {
+            // Spotify linking needs the music service running.
+            if music.enabled, music.spotifyLinked {
                 LabeledContent("Spotify", value: music.spotifyConnected ? "Connected" : "Linked — open Spotify")
                 Button("Re-link Spotify") { music.spotify.link() }
                 Button("Unlink Spotify", role: .destructive) { music.spotify.unlink() }
-            } else {
+            } else if music.enabled {
                 Button { music.spotify.link() } label: { Label("Link Spotify", systemImage: "link") }
             }
         } header: {
             Text("Music")
         } footer: {
-            Text("Shows Spotify (once linked) or Apple Music. YouTube and other apps don't share what's playing on iOS. Lyrics come from lrclib.net and aren't available for every song — glance, don't read, while riding.")
+            Text("Turn music off for rides without it: no Spotify link, no lyrics downloads, nothing on the dash. Shows Spotify (once linked) or Apple Music. YouTube and other apps don't share what's playing on iOS. Lyrics come from lrclib.net and aren't available for every song — glance, don't read, while riding.")
         }
     }
 }

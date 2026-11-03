@@ -28,6 +28,16 @@ final class MusicService: ObservableObject {
     @Published var showLyrics = UserDefaults.standard.object(forKey: "showLyrics") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showLyrics, forKey: "showLyrics"); refresh() }
     }
+    /// Off: no polling, no Spotify link, no lyrics downloads and nothing on the dash, for
+    /// rides without music (saves a little battery and data).
+    @Published var enabled = UserDefaults.standard.object(forKey: "musicEnabled") as? Bool ?? true {
+        didSet {
+            guard enabled != oldValue else { return }
+            UserDefaults.standard.set(enabled, forKey: "musicEnabled")
+            onLog?(enabled ? "Music on" : "Music off")
+            if enabled { resume() } else { suspend(); clearNowPlaying() }
+        }
+    }
     var onLog: ((String) -> Void)?
 
     let spotify = SpotifyService()
@@ -51,7 +61,7 @@ final class MusicService: ObservableObject {
 
     /// Notifications can be coalesced while backgrounded; poll as well.
     func resume() {
-        guard timer == nil else { return }
+        guard enabled, timer == nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         spotify.resume()
         DispatchQueue.main.async { [weak self] in self?.refresh() }
@@ -62,6 +72,12 @@ final class MusicService: ObservableObject {
         timer?.invalidate(); timer = nil
         spotify.suspend()
         state.update { $0.music = nil }
+    }
+
+    /// Clears the phone's now-playing card too when music is switched off.
+    private func clearNowPlaying() {
+        title = ""; artist = ""; isPlaying = false; artworkImage = nil
+        hasLyrics = false; lyricLines = []; source = .none
     }
 
     func requestAccess() {
@@ -118,6 +134,8 @@ final class MusicService: ObservableObject {
     }
 
     private func refresh() {
+        // Apple Music notifications and Spotify callbacks still arrive while switched off.
+        guard enabled else { return }
         if spotifyLinked != spotify.isLinked { spotifyLinked = spotify.isLinked }
         if spotifyConnected != spotify.isConnected { spotifyConnected = spotify.isConnected }
         if spotify.isConnected, let s = spotify.playerState, !s.track.name.isEmpty {

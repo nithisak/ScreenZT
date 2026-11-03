@@ -50,11 +50,13 @@ struct DashMusic {
 enum DashViewMode: String, Codable {
     /// Music panel + map; `dashboard` is map + a stacked turn card and music card.
     case split, mapOnly, musicOnly, dashboard, lyricsOnly
+    /// Black screen, white text, no map: the least work for the phone.
+    case eco
 }
 
 /// Ready-made dash layouts; each one is tuned so text and badges never collide.
 enum DashPreset: String, CaseIterable, Identifiable {
-    case classic, dashboard, balanced, mirrored, mapOnly, musicOnly, lyrics
+    case classic, dashboard, balanced, mirrored, mapOnly, musicOnly, lyrics, eco
 
     /// Presets offered in the UI (no lyrics screen in App Store builds).
     static var available: [DashPreset] { LyricsService.isAvailable ? allCases : allCases.filter { $0 != .lyrics } }
@@ -68,6 +70,7 @@ enum DashPreset: String, CaseIterable, Identifiable {
         case .mapOnly: return "Map"
         case .musicOnly: return "Music"
         case .lyrics: return "Lyrics"
+        case .eco: return "Eco"
         }
     }
     var icon: String {
@@ -77,6 +80,7 @@ enum DashPreset: String, CaseIterable, Identifiable {
         case .mapOnly: return "map.fill"
         case .musicOnly: return "music.note"
         case .lyrics: return "quote.bubble.fill"
+        case .eco: return "leaf.fill"
         }
     }
     var mode: DashViewMode {
@@ -85,6 +89,7 @@ enum DashPreset: String, CaseIterable, Identifiable {
         case .musicOnly: return .musicOnly
         case .dashboard: return .dashboard
         case .lyrics: return .lyricsOnly
+        case .eco: return .eco
         default: return .split
         }
     }
@@ -121,6 +126,7 @@ struct DashLayout: Codable, Equatable {
             case .musicOnly: return .musicOnly
             case .dashboard: return .dashboard
             case .lyricsOnly: return .lyrics
+            case .eco: return .eco
             case .split: return musicOnRight ? .mirrored : (split > 0.4 ? .balanced : .classic)
             }
         }

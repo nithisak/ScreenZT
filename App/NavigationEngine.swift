@@ -222,7 +222,6 @@ final class NavigationEngine: ObservableObject {
     func stop() {
         if destination != nil { onLog?("Navigation stopped") }
         voice.stop()
-        if simulating { simulating = false }
         destination = nil
         route = nil
         routeCoordinates = []
@@ -232,13 +231,19 @@ final class NavigationEngine: ObservableObject {
         state.update { $0.nav = nil }
         liveNav = nil
         routeLine = nil
+        // After the route is gone, so the real fix it restores doesn't re-arm turn prompts.
+        if simulating { simulating = false }
+        invalidateMap()
     }
 
     func update(_ new: CLLocation) {
         // Real GPS is ignored while a simulated ride drives the route.
+        realLocation = new
         guard !simulating else { return }
         apply(new)
     }
+    /// Latest real GPS fix, so the map returns to the rider when a simulated ride ends.
+    private var realLocation: CLLocation?
 
     private func apply(_ new: CLLocation) {
         location = new
@@ -515,8 +520,10 @@ final class NavigationEngine: ObservableObject {
         let loc = fix.location
         let speed = max(0, loc.speed)
         var target = MKMapPoint(loc.coordinate)
-        if speed > 1.5, loc.course >= 0 {
-            let dt = min(1.5, Date().timeIntervalSince(fix.at))
+        // Predict only from a fresh fix; an old one (GPS paused while parked) stays put.
+        let age = Date().timeIntervalSince(fix.at)
+        if speed > 1.5, loc.course >= 0, age < 3 {
+            let dt = min(1.5, age)
             target = MKMapPoint(Self.offset(loc.coordinate, meters: speed * dt, bearing: loc.course))
         }
         let headingTarget = mapMode == .northUp ? 0 : targetHeading
@@ -579,6 +586,14 @@ final class NavigationEngine: ObservableObject {
                 simTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.simulationTick() }
             } else {
                 onLog?("Simulated ride stopped")
+                // A parked phone may send no new fix for a long time; without this the map
+                // stayed on the last fake position, still "moving" at 40 km/h.
+                if let real = realLocation {
+                    apply(CLLocation(coordinate: real.coordinate, altitude: real.altitude,
+                                     horizontalAccuracy: real.horizontalAccuracy, verticalAccuracy: real.verticalAccuracy,
+                                     course: real.course, speed: 0, timestamp: Date()))
+                }
+                invalidateMap()
             }
         }
     }

@@ -236,7 +236,7 @@ struct ContentView: View {
         .tint(Theme.accent)
         .onChange(of: scenePhase) { _, phase in
             model.note("App phase: \(phase)", "app")
-            if phase == .active, !model.stopped {
+            if phase == .active, !model.stopped, model.music.enabled {
                 model.music.spotify.refreshIfExpired()
                 model.music.spotify.connectIfPossible()
             }
@@ -275,7 +275,10 @@ struct QuickToggles: View {
                 chipLabel(model.layout.preset.label, icon: model.layout.preset.icon, on: true)
             }
             .buttonStyle(.plain)
-            if LyricsService.isAvailable {
+            chip("Music", icon: music.enabled ? "music.note" : "speaker.slash.fill", on: music.enabled) {
+                music.enabled.toggle()
+            }
+            if LyricsService.isAvailable, music.enabled {
                 chip("Lyrics", icon: "quote.bubble.fill", on: music.showLyrics) { music.showLyrics.toggle() }
             }
             chip(nav.mapMode == .tilted3D ? "3D map" : "2D map", icon: "map.fill", on: nav.mapMode == .tilted3D) {
