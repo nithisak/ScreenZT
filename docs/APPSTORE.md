@@ -16,9 +16,9 @@ before submitting ScreenZT.
 
 ## To decide / do
 
-- [ ] **License.** Source files currently carry AGPL-3.0 headers, which conflict with App
-      Store terms. Relicense only after confirming no code was copied or translated from
-      RideScreen AA / OpenCfMoto (protocol facts are fine; copied code is not).
+- [x] **License.** Proprietary from 3 November 2026 (LICENSE); third-party notices in
+      ACKNOWLEDGMENTS.md and in the app (Settings → About → Acknowledgments).
+- [ ] **Make the GitHub repository private** (Settings → General → Danger Zone).
 - [ ] **Protocol / trademarks.** The EasyConn/Carbit protocol is used for interoperability
       without a licence. Never use "Zontes", "EasyConn", "Carbit" or their logos in the app
       name, icon or screenshots; say "Not affiliated with Zontes or Carbit". Get legal advice

@@ -150,8 +150,10 @@ Apple SDKs.
 
 ## Licensing
 
-Project source is released under **AGPL-3.0-or-later**, matching the protocol source
-in [RideScreen AA](https://github.com/mgb1982/ridescreen-aa) and OpenCfMoto.
-Third-party `attaswift/BigInt` is MIT-licensed and fetched via Swift Package Manager.
-This is an independent experimental implementation and is not affiliated with
-Zontes, CFMoto, Carbit, Google or Apple.
+Copyright © 2026 nithisak. **All rights reserved** — proprietary software, see [LICENSE](LICENSE).
+Versions published before 3 November 2026 carried an AGPL-3.0 notice and remain available
+under that licence only as published.
+
+ScreenZT is an original implementation; protocol research credit and third-party notices
+(BigInt, MIT) are in [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md). Not affiliated with Zontes,
+CFMoto, Carbit, Apple or Spotify.

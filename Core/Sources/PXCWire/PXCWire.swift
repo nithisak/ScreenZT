@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Binary protocol parser, independently implemented from the published RideScreen AA protocol docs.
+// Copyright © 2026 nithisak (ScreenZT). All rights reserved. See LICENSE.
+// Original implementation of the EasyConn/Carbit PXC wire format, written for interoperability.
+// Protocol facts were documented by the OpenCfMoto / RideScreen AA projects (see ACKNOWLEDGMENTS.md).
 import Foundation
 
 public enum WireError: Error, Equatable {

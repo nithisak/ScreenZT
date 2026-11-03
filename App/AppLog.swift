@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright © 2026 nithisak (ScreenZT). All rights reserved. See LICENSE.
 import Foundation
 
 /// Persistent diagnostic log: one file per day in Documents/Logs (visible in the Files app),
