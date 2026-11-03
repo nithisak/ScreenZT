@@ -54,23 +54,12 @@ struct SettingsView: View {
             }
 
             Section {
-                Picker("Show", selection: $model.layout.mode) {
-                    ForEach(DashViewMode.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                if model.layout.mode == .split {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Music panel width: \(Int((model.layout.split * 100).rounded()))%").font(.subheadline)
-                        Slider(value: $model.layout.split, in: 0.2...0.5, step: 0.01) {
-                            Text("Music panel width")
-                        } minimumValueLabel: { Image(systemName: "map") } maximumValueLabel: { Image(systemName: "music.note") }
-                    }
-                    Toggle("Music on the right", isOn: $model.layout.musicOnRight)
-                }
+                LayoutPresetGrid(selection: $model.layout.preset)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
             } header: {
                 Text("Dash layout")
             } footer: {
-                Text("Changes show on the dash right away. Map only adds a small now-playing pill on the map.")
+                Text("Changes show on the dash right away.")
             }
 
             MusicSettings(music: model.music)
@@ -114,6 +103,75 @@ struct SettingsView: View {
     private static var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
+    }
+}
+
+/// Layout presets as tappable thumbnails of the dash.
+struct LayoutPresetGrid: View {
+    @Binding var selection: DashPreset
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            ForEach(DashPreset.allCases) { preset in
+                Button { selection = preset } label: {
+                    VStack(spacing: 6) {
+                        LayoutThumbnail(preset: preset)
+                            .frame(height: 58)
+                        Text(preset.label).font(.caption.bold())
+                            .foregroundStyle(selection == preset ? Theme.accent : .primary)
+                    }
+                    .padding(8)
+                    .background(Color.white.opacity(selection == preset ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14)
+                        .stroke(selection == preset ? Theme.accent : .clear, lineWidth: 2))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// A tiny schematic of the dash: blue = map, purple = music, green = turn card.
+private struct LayoutThumbnail: View {
+    let preset: DashPreset
+    private let map = Color(red: 0.25, green: 0.5, blue: 0.85)
+    private let music = Color(red: 0.55, green: 0.35, blue: 0.75)
+    private let turn = Color(red: 0.15, green: 0.6, blue: 0.4)
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height, gap: CGFloat = 3
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 6).fill(Color.black)
+                switch preset {
+                case .mapOnly:
+                    block(map, x: gap, y: gap, w: w - gap * 2, h: h - gap * 2, icon: "map.fill")
+                case .musicOnly:
+                    block(music, x: gap, y: gap, w: w - gap * 2, h: h - gap * 2, icon: "music.note")
+                case .dashboard:
+                    let mapW = (w - gap * 3) * 0.54
+                    let sideW = w - gap * 3 - mapW
+                    let half = (h - gap * 3) / 2
+                    block(map, x: gap, y: gap, w: mapW, h: h - gap * 2, icon: "map.fill")
+                    block(turn, x: gap * 2 + mapW, y: gap, w: sideW, h: half, icon: "arrow.turn.up.right")
+                    block(music, x: gap * 2 + mapW, y: gap * 2 + half, w: sideW, h: half, icon: "music.note")
+                default:
+                    let sideW = (w - gap * 3) * preset.split
+                    let mapW = w - gap * 3 - sideW
+                    let sideX = preset.musicOnRight ? gap * 2 + mapW : gap
+                    let mapX = preset.musicOnRight ? gap : gap * 2 + sideW
+                    block(music, x: sideX, y: gap, w: sideW, h: h - gap * 2, icon: "music.note")
+                    block(map, x: mapX, y: gap, w: mapW, h: h - gap * 2, icon: "map.fill")
+                }
+            }
+        }
+    }
+
+    private func block(_ color: Color, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, icon: String) -> some View {
+        RoundedRectangle(cornerRadius: 4).fill(color.opacity(0.85))
+            .overlay(Image(systemName: icon).font(.system(size: min(w, h) * 0.35)).foregroundStyle(.white))
+            .frame(width: w, height: h)
+            .offset(x: x, y: y)
     }
 }
 

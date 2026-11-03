@@ -309,20 +309,14 @@ struct QuickToggles: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            chip(model.layout.mode.label, icon: layoutIcon, on: true) { model.layout.mode = model.layout.mode.next }
+            chip(model.layout.preset.label, icon: model.layout.preset.icon, on: true) {
+                model.layout.preset = model.layout.preset.next
+            }
             chip("Lyrics", icon: "quote.bubble.fill", on: music.showLyrics) { music.showLyrics.toggle() }
             chip(nav.mapMode == .tilted3D ? "3D map" : "2D map", icon: "map.fill", on: nav.mapMode == .tilted3D) {
                 nav.mapMode = nav.mapMode == .tilted3D ? .headingUp : .tilted3D
             }
             chip("Auto", icon: "arrow.triangle.2.circlepath", on: model.autoConnect) { model.autoConnect.toggle() }
-        }
-    }
-
-    private var layoutIcon: String {
-        switch model.layout.mode {
-        case .split: return "rectangle.split.2x1.fill"
-        case .mapOnly: return "map.fill"
-        case .musicOnly: return "music.note"
         }
     }
 

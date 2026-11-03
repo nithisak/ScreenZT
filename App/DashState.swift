@@ -47,22 +47,52 @@ struct DashMusic {
     }
 }
 
-enum DashViewMode: String, Codable, CaseIterable, Identifiable {
-    case split, mapOnly, musicOnly
+enum DashViewMode: String, Codable {
+    /// Music panel + map; `dashboard` is map + a stacked turn card and music card.
+    case split, mapOnly, musicOnly, dashboard
+}
+
+/// Ready-made dash layouts; each one is tuned so text and badges never collide.
+enum DashPreset: String, CaseIterable, Identifiable {
+    case classic, dashboard, balanced, mirrored, mapOnly, musicOnly
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .split: return "Map + Music"
+        case .classic: return "Classic"
+        case .dashboard: return "Dashboard"
+        case .balanced: return "Balanced"
+        case .mirrored: return "Mirrored"
         case .mapOnly: return "Map"
         case .musicOnly: return "Music"
         }
     }
-    var next: DashViewMode {
+    var icon: String {
         switch self {
-        case .split: return .mapOnly
-        case .mapOnly: return .musicOnly
-        case .musicOnly: return .split
+        case .classic, .balanced, .mirrored: return "rectangle.split.2x1.fill"
+        case .dashboard: return "square.grid.3x1.below.line.grid.1x2.fill"
+        case .mapOnly: return "map.fill"
+        case .musicOnly: return "music.note"
         }
+    }
+    var mode: DashViewMode {
+        switch self {
+        case .mapOnly: return .mapOnly
+        case .musicOnly: return .musicOnly
+        case .dashboard: return .dashboard
+        default: return .split
+        }
+    }
+    var split: CGFloat {
+        switch self {
+        case .balanced: return 0.5
+        case .dashboard: return 0.46
+        default: return 0.3
+        }
+    }
+    var musicOnRight: Bool { self == .mirrored || self == .dashboard }
+    var next: DashPreset {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + 1) % all.count]
     }
 }
 
@@ -77,6 +107,22 @@ struct DashLayout: Codable, Equatable {
     var musicOnRight = false
 
     init() {}
+
+    var preset: DashPreset {
+        get {
+            switch mode {
+            case .mapOnly: return .mapOnly
+            case .musicOnly: return .musicOnly
+            case .dashboard: return .dashboard
+            case .split: return musicOnRight ? .mirrored : (split > 0.4 ? .balanced : .classic)
+            }
+        }
+        set {
+            mode = newValue.mode
+            split = newValue.split
+            musicOnRight = newValue.musicOnRight
+        }
+    }
 
     // Tolerant decoding so layouts saved by older builds keep their offsets.
     init(from decoder: Decoder) throws {
