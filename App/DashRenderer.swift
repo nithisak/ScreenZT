@@ -500,11 +500,11 @@ enum DashRenderer {
             return
         }
         // Song name along the bottom, so it is clear what is playing between lines.
-        let foot = font(h * 0.065, .medium)
-        let footY = rect.maxY - h * 0.05 - foot.lineHeight
+        let foot = font(h * 0.045, .medium)
+        let footY = rect.maxY - h * 0.04 - foot.lineHeight
         text(m.artist.isEmpty ? m.title : "\(m.title) · \(m.artist)",
              CGRect(x: area.minX, y: footY, width: area.width, height: foot.lineHeight + 2),
-             font: foot, color: UIColor(white: 1, alpha: 0.45), align: .center)
+             font: foot, color: UIColor(white: 1, alpha: 0.35), align: .center)
         area.size.height = footY - h * 0.03 - area.minY
         let t = m.elapsed(at: Date()) + 0.3
         let line = lines.last(where: { $0.time <= t })?.text ?? ""
