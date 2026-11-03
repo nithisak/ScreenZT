@@ -60,9 +60,12 @@ final class MusicService: ObservableObject {
         if newTitle != title { title = newTitle }
         if newArtist != artist { artist = newArtist }
         if playing != isPlaying { isPlaying = playing }
-        let artwork = item?.artwork?.image(at: CGSize(width: 160, height: 160))?.cgImage
+        let artwork = item?.artwork?.image(at: CGSize(width: 240, height: 240))?.cgImage
+        let duration = item?.playbackDuration ?? 0
+        let position = player.currentPlaybackTime
+        let progress = duration > 0 && position.isFinite ? min(1, max(0, position / duration)) : nil
         let music = newTitle.isEmpty ? nil
-            : DashMusic(title: newTitle, artist: newArtist, artwork: artwork, isPlaying: playing)
+            : DashMusic(title: newTitle, artist: newArtist, artwork: artwork, isPlaying: playing, progress: progress)
         state.update { $0.music = music }
     }
 }

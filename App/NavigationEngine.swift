@@ -104,13 +104,23 @@ final class NavigationEngine: ObservableObject {
         let toTurn = loc.distance(from: target)
         let after: CLLocationDistance = arriving ? 0 : steps[(stepIndex + 1)...].reduce(0.0) { $0 + $1.distance }
         let remaining = toTurn + after
-        let eta = Date().addingTimeInterval(route.distance > 0 ? route.expectedTravelTime * remaining / route.distance : 0)
+        let remainingTime = route.distance > 0 ? route.expectedTravelTime * remaining / route.distance : 0
+        // "Then" hint when the following maneuver comes within 400 m of this one.
+        var then: DashManeuver?
+        if !arriving, steps[stepIndex + 1].distance < 400 {
+            then = stepIndex + 2 < steps.count
+                ? (Self.maneuver(fromText: steps[stepIndex + 2].instructions)
+                    ?? Self.maneuver(into: steps[stepIndex + 1], outOf: steps[stepIndex + 2]))
+                : .arrive
+        }
         let nav = DashNav(
             instruction: arriving ? (destination?.name ?? "Destination") : steps[stepIndex + 1].instructions,
-            distanceToTurn: toTurn, remaining: remaining, eta: eta,
+            distanceToTurn: toTurn, remaining: remaining, remainingTime: remainingTime,
+            eta: Date().addingTimeInterval(remainingTime),
             maneuver: arriving ? .arrive
                 : Self.maneuver(fromText: steps[stepIndex + 1].instructions)
-                    ?? Self.maneuver(into: steps[stepIndex], outOf: steps[stepIndex + 1]))
+                    ?? Self.maneuver(into: steps[stepIndex], outOf: steps[stepIndex + 1]),
+            then: then)
         state.update { $0.nav = nav }
 
         let offCurrent = Self.distance(from: loc, to: steps[stepIndex]) > 60
@@ -136,12 +146,16 @@ final class NavigationEngine: ObservableObject {
         let options = MKMapSnapshotter.Options()
         options.size = mapRect.size
         options.scale = 1
-        options.traitCollection = UITraitCollection(userInterfaceStyle: .dark)
+        let hour = Calendar.current.component(.hour, from: Date())
+        options.traitCollection = UITraitCollection(userInterfaceStyle: hour >= 18 || hour < 6 ? .dark : .light)
         options.pointOfInterestFilter = .excludingAll
         let speedKmh = max(0, loc.speed) * 3.6
-        options.camera = MKMapCamera(lookingAtCenter: loc.coordinate,
-                                     fromDistance: max(350, min(1600, speedKmh * 14)),
-                                     pitch: 0, heading: loc.course >= 0 ? loc.course : 0)
+        let altitude = max(350, min(1600, speedKmh * 14))
+        let heading = loc.course >= 0 ? loc.course : 0
+        // Look ahead so the rider sits in the lower part of the map.
+        options.camera = MKMapCamera(lookingAtCenter: Self.offset(loc.coordinate, meters: altitude * 0.2, bearing: heading),
+                                     fromDistance: altitude, pitch: 0, heading: heading)
+        let rider = loc.coordinate
         let coordinates = route.map { Self.coordinates(of: $0.polyline) } ?? []
 
         MKMapSnapshotter(options: options).start(with: .global(qos: .userInitiated)) { [weak self] snapshot, error in
@@ -157,24 +171,39 @@ final class NavigationEngine: ObservableObject {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.opaque = true
-            let image = UIGraphicsImageRenderer(size: snapshot.image.size, format: format).image { _ in
+            let size = snapshot.image.size
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
                 snapshot.image.draw(at: .zero)
                 guard coordinates.count > 1 else { return }
                 let path = UIBezierPath()
                 path.move(to: snapshot.point(for: coordinates[0]))
                 for c in coordinates.dropFirst() { path.addLine(to: snapshot.point(for: c)) }
-                path.lineWidth = 7
                 path.lineJoinStyle = .round
                 path.lineCapStyle = .round
-                UIColor(red: 0.2, green: 0.75, blue: 1, alpha: 0.9).setStroke()
+                path.lineWidth = 11
+                UIColor.white.withAlphaComponent(0.9).setStroke()
+                path.stroke()
+                path.lineWidth = 7
+                UIColor(red: 0.26, green: 0.52, blue: 0.96, alpha: 1).setStroke()
                 path.stroke()
             }
-            self.state.update { $0.map = image.cgImage }
+            let p = snapshot.point(for: rider)
+            let anchor = CGPoint(x: size.width > 0 ? p.x / size.width : 0.5,
+                                 y: size.height > 0 ? p.y / size.height : 0.5)
+            self.state.update { $0.map = image.cgImage; $0.mapAnchor = anchor }
             DispatchQueue.main.async { self.snapshotting = false; self.snapshotFailed = false }
         }
     }
 
     // MARK: - Geometry
+
+    private static func offset(_ c: CLLocationCoordinate2D, meters: Double, bearing: Double) -> CLLocationCoordinate2D {
+        let d = meters / 6_371_000, b = bearing * .pi / 180
+        let lat1 = c.latitude * .pi / 180, lon1 = c.longitude * .pi / 180
+        let lat2 = asin(sin(lat1) * cos(d) + cos(lat1) * sin(d) * cos(b))
+        let lon2 = lon1 + atan2(sin(b) * sin(d) * cos(lat1), cos(d) - sin(lat1) * sin(lat2))
+        return CLLocationCoordinate2D(latitude: lat2 * 180 / .pi, longitude: lon2 * 180 / .pi)
+    }
 
     private static func coordinates(of line: MKPolyline) -> [CLLocationCoordinate2D] {
         let points = line.points()

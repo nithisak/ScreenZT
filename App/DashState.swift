@@ -21,8 +21,11 @@ struct DashNav {
     var instruction: String
     var distanceToTurn: Double
     var remaining: Double
+    var remainingTime: TimeInterval
     var eta: Date
     var maneuver: DashManeuver
+    /// The maneuver after this one, when it follows closely ("then ↰").
+    var then: DashManeuver?
 }
 
 struct DashMusic {
@@ -30,6 +33,7 @@ struct DashMusic {
     var artist: String
     var artwork: CGImage?
     var isPlaying: Bool
+    var progress: Double?
 }
 
 /// User-tuned placement of the picture on the dash; offsets are fractions of the frame.
@@ -51,6 +55,8 @@ struct DashSnapshot {
     var layout = DashLayout.load()
     var showFitGuide = false
     var map: CGImage?
+    /// Rider position within the map image, normalised 0...1 (the camera looks ahead of the rider).
+    var mapAnchor = CGPoint(x: 0.5, y: 0.5)
     var speedKmh: Double?
     var nav: DashNav?
     var music: DashMusic?
