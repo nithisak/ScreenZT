@@ -29,6 +29,10 @@ final class NavigationEngine: ObservableObject {
     @Published private(set) var results: [MKMapItem] = []
     @Published private(set) var destination: MKMapItem?
     @Published private(set) var summary = ""
+    /// Offline map download for the Navigation tab: nil when idle, else tiles done / total.
+    @Published private(set) var mapDownload: (done: Int, total: Int)?
+    /// True once the current route's map has been cached (safe to lock the phone).
+    @Published private(set) var mapReady = false
     var onLog: ((String) -> Void)?
     var isNavigating: Bool { destination != nil }
 
@@ -82,6 +86,11 @@ final class NavigationEngine: ObservableObject {
     init(state: DashState) {
         self.state = state
         tiles.onLog = { [weak self] text in self?.onLog?(text) }
+        tiles.onProgress = { [weak self] progress in
+            guard let self else { return }
+            self.mapDownload = progress
+            if progress == nil, self.destination != nil { self.mapReady = true }
+        }
     }
 
     func search() {
@@ -195,6 +204,7 @@ final class NavigationEngine: ObservableObject {
         destination = nil
         route = nil
         routeCoordinates = []
+        mapReady = false
         summary = ""
         lastSnapshot = nil
         state.update { $0.nav = nil }
@@ -235,7 +245,10 @@ final class NavigationEngine: ObservableObject {
             self.routeCursor = 0
             self.publishedCursor = 0
             // Cache the map along the whole route in case the phone is locked for the ride.
+            self.mapReady = false
             self.tiles.prefetch(self.routeCoordinates, radius: 800, dark: Self.isDark)
+            // Nothing new to fetch means the route is already cached.
+            if self.mapDownload == nil { self.mapReady = true }
             self.stepIndex = 0
             self.summary = "\(DashRenderer.distanceText(route.distance)) · \(Int(route.expectedTravelTime / 60)) min"
             self.lastSnapshot = nil

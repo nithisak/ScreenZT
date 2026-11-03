@@ -24,6 +24,9 @@ final class MapTileCache {
     private static let maxAttempts = 3
 
     var onLog: ((String) -> Void)?
+    /// Download progress on the main thread: (done, total) for the current batch, then nil when idle.
+    var onProgress: (((done: Int, total: Int)?) -> Void)?
+    private var batchTotal = 0
     private let dir: URL
     private let lock = NSLock()
     private var decoded: [Key: CGImage] = [:]
@@ -61,7 +64,11 @@ final class MapTileCache {
             queued.insert(key)
             added += 1
         }
-        if added > 0 { pump() }
+        if added > 0 {
+            batchTotal += added
+            onProgress?((fetched, batchTotal))
+            pump()
+        }
     }
 
     /// Snapshots a couple of queued tiles at a time; stops quietly while the app is not active
@@ -97,16 +104,29 @@ final class MapTileCache {
                     if self.queue.isEmpty, self.inFlight == 0 {
                         self.onLog?("Offline map ready (\(self.fetched) new tiles)")
                         self.fetched = 0
+                        self.batchTotal = 0
                         self.reportedFailure = false
+                        self.onProgress?(nil)
+                    } else {
+                        self.onProgress?((self.fetched, self.batchTotal))
                     }
                 } else {
                     // Retry later (at the back of the queue); tiles snapshotted while the app
                     // was going to sleep fail, as do ones with no network.
                     if self.attempts[key, default: 0] < Self.maxAttempts, self.queued.insert(key).inserted {
                         self.queue.append(key)
-                    } else if !self.reportedFailure {
-                        self.reportedFailure = true
-                        self.onLog?("Map tile failed: \(error?.localizedDescription ?? "?")")
+                    } else {
+                        // Given up on this tile; don't leave the progress stuck short of the total.
+                        self.batchTotal = max(0, self.batchTotal - 1)
+                        if !self.reportedFailure {
+                            self.reportedFailure = true
+                            self.onLog?("Map tile failed: \(error?.localizedDescription ?? "?")")
+                        }
+                        if self.queue.isEmpty, self.inFlight == 0 {
+                            self.fetched = 0
+                            self.batchTotal = 0
+                            self.onProgress?(nil)
+                        }
                     }
                 }
                 self.pump()

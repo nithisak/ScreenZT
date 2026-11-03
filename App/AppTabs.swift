@@ -194,7 +194,6 @@ struct NavigationTab: View {
 
                     NavigationPanel(nav: nav, onNavigate: { model.navigate(to: $0) }, onStop: { model.stopNavigation() })
                         .panel()
-                    MiniPlayer(music: music)
                 }
                 .padding(16)
             }

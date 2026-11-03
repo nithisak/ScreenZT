@@ -11,6 +11,24 @@ struct NavigationPanel: View {
     @State private var preview: PlaceSheetItem?
     @State private var pickingOnMap = false
 
+    /// Offline-map download state, so the rider knows when it's safe to lock the phone.
+    @ViewBuilder private var mapStatus: some View {
+        if let d = nav.mapDownload {
+            HStack(spacing: 8) {
+                ProgressView(value: Double(d.done), total: Double(max(1, d.total)))
+                    .tint(Theme.accent)
+                    .frame(width: 90)
+                Text("Downloading map for locked phone \(d.done)/\(d.total)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.top, 4)
+        } else if nav.mapReady {
+            Label("Map ready — you can lock the phone", systemImage: "checkmark.circle.fill")
+                .font(.caption).foregroundStyle(Theme.good)
+                .padding(.top, 4)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Navigation", systemImage: "location.north.line.fill").font(.headline)
@@ -21,6 +39,7 @@ struct NavigationPanel: View {
                         if !nav.summary.isEmpty {
                             Text(nav.summary).font(.subheadline).foregroundStyle(.secondary)
                         }
+                        mapStatus
                     }
                     Spacer()
                     Button("End", role: .destructive, action: onStop).buttonStyle(.borderedProminent)
