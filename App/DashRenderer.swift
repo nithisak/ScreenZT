@@ -9,8 +9,8 @@ import UIKit
 enum DashRenderer {
     struct Rects { var content: CGRect; var safe: CGRect; var map: CGRect; var side: CGRect }
 
-    /// Fraction of the picture hidden behind the dash's own bottom bar.
-    static let bottomUnsafe: CGFloat = 0.12
+    /// Fraction of the picture hidden behind the dash's own bottom bar (measured on a ZT dash).
+    static let bottomUnsafe: CGFloat = 0.09
 
     private static let card = UIColor(red: 0.12, green: 0.13, blue: 0.15, alpha: 1)
     private static let raised = UIColor(red: 0.20, green: 0.21, blue: 0.24, alpha: 1)
@@ -184,13 +184,15 @@ enum DashRenderer {
         let inner = rect.insetBy(dx: pad, dy: pad)
 
         // Artwork on top.
-        let art = min(inner.width, inner.height * 0.46)
-        let artRect = CGRect(x: inner.minX, y: inner.minY, width: art, height: art)
-        let artShape = UIBezierPath(roundedRect: artRect, cornerRadius: art * 0.1)
+        // Full-width artwork, cropped to fill (aspect-fill) so it never stretches.
+        let art = inner.height * 0.5
+        let artRect = CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: art)
+        let artShape = UIBezierPath(roundedRect: artRect, cornerRadius: min(artRect.width, art) * 0.1)
         if let artwork = m.artwork {
             UIGraphicsGetCurrentContext()?.saveGState()
             artShape.addClip()
-            UIImage(cgImage: artwork).draw(in: artRect)
+            let image = UIImage(cgImage: artwork)
+            image.draw(in: fill(image.size, in: artRect))
             UIGraphicsGetCurrentContext()?.restoreGState()
         } else {
             raised.setFill(); artShape.fill()
@@ -267,6 +269,13 @@ enum DashRenderer {
         (string as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                                   attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style],
                                   context: nil)
+    }
+
+    private static func fill(_ size: CGSize, in rect: CGRect) -> CGRect {
+        guard size.width > 0, size.height > 0 else { return rect }
+        let k = max(rect.width / size.width, rect.height / size.height)
+        let w = size.width * k, h = size.height * k
+        return CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h)
     }
 
     private static func fit(_ size: CGSize, in rect: CGRect) -> CGRect {
