@@ -83,6 +83,19 @@ struct SettingsView: View {
                 Text("Turn on the yellow frame, then move and resize until the dashed line sits just above the dash's rpm/fuel bar.")
             }
 
+            #if !APPSTORE
+            Section {
+                TestingSettings(nav: model.nav)
+                NavigationLink { DashPreviewView(model: model) } label: {
+                    Label("Preview dash on this phone", systemImage: "rectangle.on.rectangle")
+                }
+            } header: {
+                Text("Testing without riding")
+            } footer: {
+                Text("Pick a destination, then turn on the simulated ride: the app drives the route at 40 km/h with fake GPS. \"Map like locked phone\" draws the dash map from the cached tiles with the screen on, so you can see it in the preview.")
+            }
+            #endif
+
             Section("About") {
                 LabeledContent("Version", value: Self.version)
                 Text("Logs: Files app → On My iPhone → ScreenZT → Logs").font(.caption)
@@ -107,6 +120,16 @@ struct SettingsView: View {
     private static var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
+    }
+}
+
+private struct TestingSettings: View {
+    @ObservedObject var nav: NavigationEngine
+
+    var body: some View {
+        Toggle(isOn: $nav.simulating) { Label("Simulated ride (40 km/h)", systemImage: "figure.outdoor.cycle") }
+            .disabled(!nav.isNavigating && !nav.simulating)
+        Toggle(isOn: $nav.forceOffline) { Label("Map like locked phone", systemImage: "lock.fill") }
     }
 }
 

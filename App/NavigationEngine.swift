@@ -201,6 +201,7 @@ final class NavigationEngine: ObservableObject {
 
     func stop() {
         if destination != nil { onLog?("Navigation stopped") }
+        if simulating { simulating = false }
         destination = nil
         route = nil
         routeCoordinates = []
@@ -213,6 +214,12 @@ final class NavigationEngine: ObservableObject {
     }
 
     func update(_ new: CLLocation) {
+        // Real GPS is ignored while a simulated ride drives the route.
+        guard !simulating else { return }
+        apply(new)
+    }
+
+    private func apply(_ new: CLLocation) {
         location = new
         // GPS jitter reports 1–2 km/h while parked.
         let kmh = max(0, new.speed) * 3.6
@@ -246,6 +253,7 @@ final class NavigationEngine: ObservableObject {
             self.publishedCursor = 0
             // Cache the map along the whole route in case the phone is locked for the ride.
             self.mapReady = false
+            self.simDistance = 0   // a reroute starts from the simulated position
             self.tiles.prefetch(self.routeCoordinates, radius: 800, dark: Self.isDark)
             // Nothing new to fetch means the route is already cached.
             if self.mapDownload == nil { self.mapReady = true }
@@ -306,11 +314,13 @@ final class NavigationEngine: ObservableObject {
 
     private func refreshMap(_ loc: CLLocation) {
         let snap = state.snapshot
-        let background = UIApplication.shared.applicationState == .background
+        let background = UIApplication.shared.applicationState == .background || forceOffline
         if background {
             if !drawingOffline { drawingOffline = true; onLog?("Phone locked: drawing the map from cached tiles") }
         } else {
             drawingOffline = false
+        }
+        if UIApplication.shared.applicationState != .background {
             if tilesCenter.map({ loc.distance(from: $0) > 800 }) ?? true {
                 tilesCenter = loc
                 tiles.prefetch([loc.coordinate], radius: 1500, dark: Self.isDark)
@@ -433,6 +443,53 @@ final class NavigationEngine: ObservableObject {
                 }
             }
         }
+    }
+
+    // MARK: - Testing without riding
+
+    /// Drives the current route at a steady 40 km/h instead of real GPS, so the whole flow
+    /// (turns, zoom, trimming, locked-phone map) can be checked from the sofa.
+    @Published var simulating = false {
+        didSet {
+            guard simulating != oldValue else { return }
+            simTimer?.invalidate(); simTimer = nil
+            if simulating {
+                guard route != nil else { simulating = false; onLog?("Pick a destination first, then simulate"); return }
+                simDistance = 0
+                onLog?("Simulated ride started (40 km/h)")
+                simTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.simulationTick() }
+            } else {
+                onLog?("Simulated ride stopped")
+            }
+        }
+    }
+    /// Draw the map from cached tiles even with the screen on, to check the locked-phone look.
+    @Published var forceOffline = false { didSet { invalidateMap() } }
+    private var simTimer: Timer?
+    private var simDistance = 0.0
+    private static let simSpeed = 11.0   // m/s
+
+    private func simulationTick() {
+        let pts = routeCoordinates.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
+        guard pts.count > 1 else { return }
+        simDistance += Self.simSpeed
+        var remaining = simDistance
+        for i in 0..<(pts.count - 1) {
+            let seg = pts[i].distance(from: pts[i + 1])
+            if remaining <= seg {
+                let f = seg > 0 ? remaining / seg : 0
+                let a = pts[i].coordinate, b = pts[i + 1].coordinate
+                let c = CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * f,
+                                               longitude: a.longitude + (b.longitude - a.longitude) * f)
+                let course = (Self.bearing(MKMapPoint(a), MKMapPoint(b)) + 360).truncatingRemainder(dividingBy: 360)
+                apply(CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5,
+                                 course: course, speed: Self.simSpeed, timestamp: Date()))
+                return
+            }
+            remaining -= seg
+        }
+        onLog?("Simulated ride reached the destination")
+        simulating = false
     }
 
     /// Camera distance in metres: closer when slow, and zooming in as a turn comes up,
