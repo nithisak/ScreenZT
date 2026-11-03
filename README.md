@@ -1,4 +1,4 @@
-# RideScreen iOS PoC — Zontes 150X / EasyConn
+# ScreenZT — iPhone navigation and music on Zontes (EasyConn) dashes
 
 **Status: experimental source code, NOT a verified working Zontes app.**
 
@@ -34,10 +34,10 @@ streaming. It does not modify the bike's ECU, firmware, or original instrument c
 
 1. Extract this archive and open the folder in VS Code (Swift code, XcodeGen config).
 2. Create a private GitHub repository; upload **all files** keeping `.github/workflows` intact.
-3. Go to **Actions → Build iOS Proof of Concept → Run workflow**.
+3. Go to **Actions → Build ScreenZT → Run workflow**.
 4. CI installs XcodeGen on a GitHub-hosted macOS runner, generates the Xcode project,
    executes the pure Swift tests and attempts an **unsigned iOS Simulator build**.
-5. If the build succeeds, download the `RideScreenIOS-simulator-unsigned` artifact.
+5. If the build succeeds, download the `ScreenZT-simulator-app` artifact.
    This is **NOT an iPhone-installable IPA**.
 6. To sign, distribute and install on a physical iPhone for actual vehicle tests,
    set up Apple Developer signing and a macOS Xcode build environment (owned/rented
@@ -45,8 +45,8 @@ streaming. It does not modify the bike's ECU, firmware, or original instrument c
 
 ### Install on an iPhone without a Mac (free Apple ID + Sideloadly)
 
-1. After a green CI run, download the `RideScreenIOS-iphone-unsigned-ipa` artifact and unzip it
-   to get `RideScreenIOS-unsigned.ipa`.
+1. After a green CI run, download the `ScreenZT-iphone-ipa` artifact and unzip it
+   to get `ScreenZT-unsigned.ipa`.
 2. On Windows install iTunes and iCloud (the apple.com installers, not the Microsoft Store
    versions), then [Sideloadly](https://sideloadly.io).
 3. Connect the iPhone by USB, drop the IPA into Sideloadly, sign in with your Apple ID, Start.
@@ -72,7 +72,7 @@ Xcode on macOS. Simulator runs cannot test motorcycle Wi-Fi or hardware reliably
 ## How to run on an actual bike (only once device signing is configured)
 
 1. Put the Zontes dashboard on the official EasyConn/MotoPlay pairing QR screen.
-2. In RideScreen iOS PoC, scan the bike's Carbit QR or paste the QR URL.
+2. In ScreenZT, scan the bike's Carbit QR or paste the QR URL.
 3. Tap **Join bike Wi-Fi** and approve iOS's permission prompt.
    - `action=128` (bike joins phone hotspot) is **NOT supported yet**.
    - Pure Wi-Fi Direct pairing is **NOT supported** by this build.

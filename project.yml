@@ -27,7 +27,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: RideScreen
+        CFBundleDisplayName: ScreenZT
         CFBundleShortVersionString: '1.0.0'
         CFBundleVersion: '2'
         UIFileSharingEnabled: true

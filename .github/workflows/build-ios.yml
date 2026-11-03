@@ -1,4 +1,4 @@
-name: Build iOS Proof of Concept
+name: Build ScreenZT
 on:
   push:
   workflow_dispatch:
@@ -43,7 +43,7 @@ jobs:
         run: |
           mkdir -p ipa/Payload
           cp -R build/Build/Products/Release-iphoneos/RideScreenIOS.app ipa/Payload/
-          cd ipa && zip -qry ../RideScreenIOS-unsigned.ipa Payload
+          cd ipa && zip -qry ../ScreenZT-unsigned.ipa Payload
       - name: Report compiler errors as annotations
         if: failure()
         run: |
@@ -54,13 +54,13 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: RideScreenIOS-simulator-unsigned
+          name: ScreenZT-simulator-app
           path: build/Build/Products/Debug-iphonesimulator/RideScreenIOS.app
           if-no-files-found: error
       - name: Upload unsigned iPhone IPA
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: RideScreenIOS-iphone-unsigned-ipa
-          path: RideScreenIOS-unsigned.ipa
+          name: ScreenZT-iphone-ipa
+          path: ScreenZT-unsigned.ipa
           if-no-files-found: error

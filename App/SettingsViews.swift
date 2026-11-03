@@ -61,7 +61,7 @@ struct SettingsView: View {
 
             Section("About") {
                 LabeledContent("Version", value: Self.version)
-                Text("Logs: Files app → On My iPhone → RideScreen → Logs").font(.caption)
+                Text("Logs: Files app → On My iPhone → ScreenZT → Logs").font(.caption)
                 Text("Open source (AGPL-3.0). Not affiliated with Zontes, CFMoto, Carbit or Apple.")
                     .font(.caption).foregroundStyle(.secondary)
             }

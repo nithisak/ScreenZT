@@ -51,7 +51,7 @@ final class AppLog {
         let name = fileDay.string(from: day)
         if name != handleDay {
             try? handle?.close()
-            let url = directory.appendingPathComponent("ridescreen-\(name).log")
+            let url = directory.appendingPathComponent("screenzt-\(name).log")
             if !FileManager.default.fileExists(atPath: url.path) {
                 FileManager.default.createFile(atPath: url.path, contents: nil)
             }

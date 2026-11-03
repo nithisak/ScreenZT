@@ -248,7 +248,7 @@ final class CarbitBridge {
                 "phoneBrand": "Apple", "phoneModel": "iPhone",
                 "phoneOsVersion": UIDevice.current.systemVersion, "phoneOs": "iOS",
                 "package": "com.cfmoto.cfmotointernational", "versionCode": 126,
-                "token": 0, "bluetoothName": "RideScreen iOS PoC",
+                "token": 0, "bluetoothName": "ScreenZT",
                 "pubkey": rsa?.publicKeyBase64 ?? "", "encryptedHUID": "",
                 "supportH264IFrame": true, "supportFunction": 0,
                 "supportSyncCorrectTime": false,

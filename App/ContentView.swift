@@ -61,7 +61,7 @@ final class BridgeModel: ObservableObject {
         music.onLog = { [weak self] text in self?.note(text, "music") }
 
         let info = Bundle.main.infoDictionary
-        note("RideScreen \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")) · "
+        note("ScreenZT \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")) · "
              + "iOS \(UIDevice.current.systemVersion) · \(Self.deviceModel())", "app")
         UIDevice.current.isBatteryMonitoringEnabled = true
         NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
@@ -185,14 +185,14 @@ struct ContentView: View {
                                     onStop: { model.stopNavigation() })
                         .panel()
                     MusicPanel(music: model.music).panel()
-                    Text("Ride parked when changing settings. RideScreen does not modify the motorcycle and is not a certified navigation or safety system.")
+                    Text("Ride parked when changing settings. ScreenZT does not modify the motorcycle and is not a certified navigation or safety system.")
                         .font(.caption2).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(16)
             }
             .background(Theme.background.ignoresSafeArea())
-            .navigationTitle("RideScreen")
+            .navigationTitle("ScreenZT")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink { LogsView(model: model) } label: { Image(systemName: "doc.text.magnifyingglass") }
