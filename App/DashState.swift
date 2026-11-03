@@ -156,6 +156,49 @@ struct DashLayout: Codable, Equatable {
     func save() { UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key) }
 }
 
+/// North-up map image around `center` (MKMapPoint units), drawn a few times a minute to a
+/// few times a second; the renderer moves it to the rider's pose every video frame.
+struct MapCanvas {
+    var image: CGImage
+    var center: CGPoint
+    /// Map points per canvas pixel.
+    var pointsPerPixel: Double
+}
+
+/// The map camera as of `at`, with what it is heading towards. The renderer evaluates it at
+/// each frame's own time, so motion is smooth at any frame rate.
+struct MapPose {
+    /// Rider position in MKMapPoint units, and its velocity in points per second.
+    var point: CGPoint
+    var velocity: CGVector
+    var at: Date
+    /// Degrees clockwise from north that point up the screen; eases towards the target.
+    var heading: Double
+    var headingTarget: Double
+    /// Map points from the top of the map to the bottom (the zoom); eases towards the target.
+    var pointsTall: Double
+    var pointsTallTarget: Double
+    /// Rider position within the map, as fractions of its size.
+    var anchor: CGPoint
+
+    func point(at t: Date) -> CGPoint {
+        let dt = min(1.5, max(0, t.timeIntervalSince(at)))
+        return CGPoint(x: point.x + velocity.dx * dt, y: point.y + velocity.dy * dt)
+    }
+
+    func heading(at t: Date) -> Double {
+        var turn = (headingTarget - heading).truncatingRemainder(dividingBy: 360)
+        if turn > 180 { turn -= 360 } else if turn < -180 { turn += 360 }
+        let k = 1 - exp(-3 * max(0, t.timeIntervalSince(at)))
+        return heading + turn * k
+    }
+
+    func pointsTall(at t: Date) -> Double {
+        let k = 1 - exp(-2 * max(0, t.timeIntervalSince(at)))
+        return pointsTall + (pointsTallTarget - pointsTall) * k
+    }
+}
+
 struct DashSnapshot {
     var frameSize = CGSize(width: 800, height: 384)
     var layout = DashLayout.load()
@@ -168,6 +211,13 @@ struct DashSnapshot {
     var music: DashMusic?
     /// Phone hot or battery low: fewer frames and a 2D tile map (no 3D snapshots).
     var powerSaver = false
+    /// 2D / locked map: drawn from these each frame instead of `map` (see MapPose).
+    var mapCanvas: MapCanvas?
+    var mapPose: MapPose?
+    /// Route ahead of the rider, in MKMapPoint units.
+    var mapRoute: [CGPoint] = []
+    /// App on screen; locked, the stream runs at a lower rate.
+    var foreground = true
 }
 
 /// Everything the dash frame shows. Written from the main thread, read by the encoder queue.

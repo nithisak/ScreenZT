@@ -12,14 +12,18 @@ final class H264TestEncoder {
     var onLog: ((String) -> Void)?
     /// Draws the frame content (context, width, height). Nil keeps the built-in test card.
     var draw: ((CGContext, Int, Int) -> Void)?
-    /// Encoder ticks (100 ms each) between frames: 1 = 10 fps, 3 ≈ 3 fps when nothing moves.
-    var frameInterval: () -> Int = { 1 }
-    private var tick = 0
-    private var intervalUsed = 1
+    /// Frames per second wanted right now (asked every tick, so it can change any time).
+    var frameRate: () -> Double = { 10 }
+    private var rateUsed = 10.0
+    private var lastFrameTime = 0.0
+    private var lastFallbackFrame = 0.0
+    private var lastRestoreTry = 0.0
+    private var startTime = 0.0
+    /// Seconds on a monotonic clock.
+    private var clock: Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
     private var session: VTCompressionSession?
     private var lastFailure: OSStatus = noErr
     private let fallback = PCMH264Encoder()
-    private var fallbackTick = 0
     private var usingFallback = false
     private var lastOutputAt = DispatchTime.now()
     private var watchdogLogged = false
@@ -37,8 +41,10 @@ final class H264TestEncoder {
         width = w; height = h; frameIndex = 0
         session = try makeSession()
         lastOutputAt = .now()
+        startTime = clock
+        // Ticks at 30 Hz; each tick sends a frame only when one is due at the current rate.
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now(), repeating: .milliseconds(100))
+        t.schedule(deadline: .now(), repeating: .milliseconds(33))
         t.setEventHandler { [weak self] in self?.encodeOne() }
         timer = t
         t.resume()
@@ -65,10 +71,12 @@ final class H264TestEncoder {
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AverageBitRate,
                              value: NSNumber(value: 3_500_000))
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ExpectedFrameRate,
-                             value: NSNumber(value: 10))
+                             value: NSNumber(value: 15))
         // A keyframe every ~2 s instead of every second: fewer big frames, steadier quality.
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
-                             value: NSNumber(value: 20))
+                             value: NSNumber(value: 30))
+        VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
+                             value: NSNumber(value: 2))
         guard VTCompressionSessionPrepareToEncodeFrames(newSession) == noErr else {
             VTCompressionSessionInvalidate(newSession)
             throw EncoderError.prepare
@@ -83,24 +91,27 @@ final class H264TestEncoder {
 
     private func encodeOne() {
         logStats()
-        tick += 1
-        intervalUsed = max(1, frameInterval())
+        rateUsed = max(0.5, min(30, frameRate()))
         // In the background a recreated hardware session can accept frames yet emit nothing.
         if let s = session, DispatchTime.now() > lastOutputAt + .milliseconds(1500) {
             if !watchdogLogged { watchdogLogged = true; onLog?("Hardware encoder produced no output for 1.5 s") }
             VTCompressionSessionInvalidate(s)
             session = nil
+            lastRestoreTry = clock
         }
         guard let s = session else { encodeFallback(); return }
-        guard tick % intervalUsed == 0 || forceKeyframeNext, let frame = drawFrame() else { return }
-        let time = CMTime(value: frameIndex, timescale: 10)
+        let now = clock
+        // A frame is due once its interval has passed (with a little slack for timer jitter).
+        guard forceKeyframeNext || now - lastFrameTime >= 1 / rateUsed - 0.012, let frame = drawFrame() else { return }
+        lastFrameTime = now
+        let time = CMTime(seconds: now - startTime, preferredTimescale: 600)
         let force: CFDictionary? = forceKeyframeNext
             ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         forceKeyframeNext = false
         var flags = VTEncodeInfoFlags()
         let status = VTCompressionSessionEncodeFrame(s, imageBuffer: frame,
                                                      presentationTimeStamp: time,
-                                                     duration: CMTime(value: 1, timescale: 10),
+                                                     duration: .invalid,
                                                      frameProperties: force,
                                                      sourceFrameRefcon: nil,
                                                      infoFlagsOut: &flags)
@@ -113,21 +124,27 @@ final class H264TestEncoder {
         if status != lastFailure { onLog?("H.264 hardware encode failed (\(status))"); lastFailure = status }
         VTCompressionSessionInvalidate(s)
         session = nil
+        // Give iOS ~2 s before recreating it, as before.
+        lastRestoreTry = clock
         forceKeyframeNext = true
     }
 
     /// Software I_PCM frames at 2 fps until the hardware encoder can be recreated (every 2 s).
     private func encodeFallback() {
-        fallbackTick += 1
-        if fallbackTick % 20 == 0, let restored = try? makeSession() {
-            session = restored
-            lastOutputAt = .now()
-            forceKeyframeNext = true
-            return
+        let now = clock
+        if now - lastRestoreTry >= 2 {
+            lastRestoreTry = now
+            if let restored = try? makeSession() {
+                session = restored
+                lastOutputAt = .now()
+                forceKeyframeNext = true
+                return
+            }
         }
         // 2 fps while moving/navigating, 1 fps otherwise: each software frame is ~430 KB.
-        guard fallbackTick % (intervalUsed > 1 ? 10 : 5) == 0,
+        guard now - lastFallbackFrame >= (rateUsed < 5 ? 1 : 0.5),
               let frame = drawFrame(), let unit = fallback.encode(frame) else { return }
+        lastFallbackFrame = now
         if !usingFallback {
             usingFallback = true
             onLog?("Hardware encoder unavailable — software fallback (2 fps, \(unit.count / 1024) KB/frame)")
@@ -140,7 +157,7 @@ final class H264TestEncoder {
     /// Every 10 s, report frame counts whenever the stream is not at full hardware rate.
     private func logStats() {
         guard DispatchTime.now() > statsAt + .seconds(10) else { return }
-        if hwFrames < 80 / intervalUsed {
+        if Double(hwFrames) < rateUsed * 8 {
             onLog?("Video last 10 s: \(hwFrames) hardware + \(swFrames) software frames")
         }
         hwFrames = 0; swFrames = 0; statsAt = .now()

@@ -134,7 +134,8 @@ enum DashRenderer {
     private static func drawMap(_ s: DashSnapshot, in rect: CGRect) {
         let shape = UIBezierPath(roundedRect: rect, cornerRadius: rect.height * 0.07)
         card.setFill(); shape.fill()
-        guard let map = s.map else {
+        let moving = s.mapCanvas.flatMap { c in s.mapPose.map { (c, $0) } }
+        guard moving != nil || s.map != nil else {
             text(s.speedKmh == nil ? (thai ? "กำลังรอ GPS…" : "Waiting for GPS…") : (thai ? "กำลังโหลดแผนที่…" : "Loading map…"),
                  CGRect(x: rect.minX, y: rect.midY - 14, width: rect.width, height: 30),
                  font: font(20, .medium), color: dim, align: .center)
@@ -142,13 +143,18 @@ enum DashRenderer {
         }
         UIGraphicsGetCurrentContext()?.saveGState()
         shape.addClip()
-        UIImage(cgImage: map).draw(in: rect)
+        if let moving {
+            drawCanvas(moving.0, moving.1, route: s.mapRoute, in: rect)
+        } else if let map = s.map {
+            UIImage(cgImage: map).draw(in: rect)
+        }
         UIGraphicsGetCurrentContext()?.restoreGState()
+        let anchor = moving?.1.anchor ?? s.mapAnchor
 
         // Rider puck: the map is heading-up, so the arrow always points up.
         let a = min(rect.width, rect.height) * 0.055
-        let c = CGPoint(x: rect.minX + rect.width * min(0.95, max(0.05, s.mapAnchor.x)),
-                        y: rect.minY + rect.height * min(0.95, max(0.05, s.mapAnchor.y)))
+        let c = CGPoint(x: rect.minX + rect.width * min(0.95, max(0.05, anchor.x)),
+                        y: rect.minY + rect.height * min(0.95, max(0.05, anchor.y)))
         let halo = UIBezierPath(ovalIn: CGRect(x: c.x - a * 1.6, y: c.y - a * 1.5, width: a * 3.2, height: a * 3.2))
         routeBlue.withAlphaComponent(0.22).setFill(); halo.fill()
         let arrow = UIBezierPath()
@@ -161,6 +167,38 @@ enum DashRenderer {
         arrow.lineWidth = a * 0.28
         UIColor.white.setStroke(); arrow.stroke()
         routeBlue.setFill(); arrow.fill()
+    }
+
+    /// The moving map: the canvas placed for the pose at this very moment, the route on top.
+    private static func drawCanvas(_ canvas: MapCanvas, _ pose: MapPose, route: [CGPoint], in rect: CGRect) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        let now = Date()
+        let rider = pose.point(at: now)
+        let scale = rect.height / pose.pointsTall(at: now)   // pixels per map point
+        ctx.saveGState()
+        ctx.translateBy(x: rect.minX + rect.width * pose.anchor.x, y: rect.minY + rect.height * pose.anchor.y)
+        ctx.rotate(by: -pose.heading(at: now) * .pi / 180)
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.interpolationQuality = .medium
+        // Everything relative to the rider, keeping the numbers small.
+        let w = Double(canvas.image.width) * canvas.pointsPerPixel
+        let h = Double(canvas.image.height) * canvas.pointsPerPixel
+        UIImage(cgImage: canvas.image).draw(in: CGRect(x: canvas.center.x - rider.x - w / 2,
+                                                       y: canvas.center.y - rider.y - h / 2, width: w, height: h))
+        if route.count > 1 {
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: route[0].x - rider.x, y: route[0].y - rider.y))
+            for p in route.dropFirst() { path.addLine(to: CGPoint(x: p.x - rider.x, y: p.y - rider.y)) }
+            path.lineJoinStyle = .round
+            path.lineCapStyle = .round
+            path.lineWidth = 16 / scale
+            UIColor.white.withAlphaComponent(0.9).setStroke()
+            path.stroke()
+            path.lineWidth = 11 / scale
+            routeBlue.setStroke()
+            path.stroke()
+        }
+        ctx.restoreGState()
     }
 
     /// Compact next-turn badge: arrow and distance only (the street name stays on the phone),

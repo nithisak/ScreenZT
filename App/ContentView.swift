@@ -279,6 +279,7 @@ struct ContentView: View {
         .tint(Theme.accent)
         .onChange(of: scenePhase) { _, phase in
             model.note("App phase: \(phase)", "app")
+            model.dash.update { $0.foreground = phase == .active }
             if phase == .active, !model.stopped, model.music.enabled {
                 model.music.spotify.refreshIfExpired()
                 model.music.spotify.connectIfPossible()

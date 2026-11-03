@@ -373,23 +373,20 @@ final class CarbitBridge {
                 }
                 if let dash = dashState {
                     source.draw = { ctx, w, h in DashRenderer.draw(dash.snapshot, in: ctx, width: w, height: h) }
-                    // Full rate only while navigating or moving; the dash barely changes otherwise.
-                    // Encoder ticks (100 ms) between frames: full rate only when it matters.
-                    // Capped at 10 so the encoder's 1.5 s no-output watchdog never trips.
-                    source.frameInterval = {
+                    // Frames per second for what's on the dash right now.
+                    source.frameRate = {
                         let s = dash.snapshot
-                        let saver = s.powerSaver ? 2 : 1
+                        let saver = s.powerSaver ? 0.5 : 1.0
                         let nearTurn = (s.nav?.distanceToTurn ?? .greatestFiniteMagnitude) < 400
-                        // Eco: ~3 fps near a turn, 2 fps navigating, 1 fps (the clock) otherwise.
+                        // Eco: 3 fps near a turn, 2 fps navigating, 1 fps (the clock) otherwise.
                         if s.layout.mode == .eco {
-                            guard s.nav != nil else { return 10 }
-                            return min(10, (nearTurn ? 3 : 5) * saver)
+                            guard s.nav != nil else { return 1 }
+                            return (nearTurn ? 3 : 2) * saver
                         }
-                        let speed = s.speedKmh ?? 0
-                        // Full rate (~10 fps) whenever navigating or moving; 5 fps looked
-                        // choppy on the bike. ~3 fps parked with nothing moving.
-                        let base = nearTurn || s.nav != nil || speed > 5 ? 1 : 3
-                        return min(10, base * saver)
+                        // 15 fps on screen while riding (the map moves every frame), 10 locked,
+                        // ~3 parked with nothing moving.
+                        let moving = nearTurn || s.nav != nil || (s.speedKmh ?? 0) > 5
+                        return (moving ? (s.foreground ? 15 : 10) : 3) * saver
                     }
                 }
                 source.onLog = { [weak self] msg in

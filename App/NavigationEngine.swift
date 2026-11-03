@@ -54,7 +54,7 @@ final class NavigationEngine: ObservableObject {
     /// Spoken prompts (Settings → Voice guidance).
     let voice = VoiceGuide()
     private var tilesCenter: CLLocation?
-    private var routeCoordinates: [CLLocationCoordinate2D] = [] { didSet { lastFrame = nil } }
+    private var routeCoordinates: [CLLocationCoordinate2D] = [] { didSet { needsCanvas = true } }
     private var drawingOffline = false
     /// Visible map height (metres) per metre of camera distance, measured from flat snapshots.
     private var metersPerDistance = 0.55
@@ -81,7 +81,7 @@ final class NavigationEngine: ObservableObject {
             UserDefaults.standard.set(mapMode.rawValue, forKey: "mapMode")
             lookAhead = 0.12
             lastSnapshot = nil
-            lastFrame = nil
+            needsCanvas = true
             if let location { refreshMap(location) }
         }
     }
@@ -214,7 +214,7 @@ final class NavigationEngine: ObservableObject {
     /// Re-snapshot right away, e.g. after the dash layout changed the map's size.
     func invalidateMap() {
         lastSnapshot = nil
-        lastFrame = nil
+        needsCanvas = true
         if snapshotting { needsRefresh = true } else if let location { refreshMap(location) }
     }
     private var needsRefresh = false
@@ -492,16 +492,19 @@ final class NavigationEngine: ObservableObject {
 
     // MARK: - Smooth map (2D, and any mode while locked)
 
-    // The tile map is redrawn five times a second from a position predicted from the last
-    // GPS fix (speed × time along the course), easing position, heading and zoom, so it
-    // glides instead of jumping once per fix like the snapshots did.
+    // A north-up "canvas" of cached tiles, larger than the dash map, is drawn only when the
+    // rider nears its edge or the zoom changes. Five times a second this publishes a pose
+    // (position, velocity, heading and zoom with their targets); every video frame the
+    // renderer slides and turns the canvas to the pose at that exact instant and draws the
+    // route on top, so the map moves at the full video rate for almost no work.
     private var frameTimer: Timer?
     private var fix: (location: CLLocation, at: Date)?
     private var targetHeading: CLLocationDirection = 0
-    private var shown: (point: MKMapPoint, heading: Double, meters: Double)?
-    private var lastFrame: (point: MKMapPoint, heading: Double, meters: Double)?
-    private var lastFrameAt = Date.distantPast
+    private var pose: MapPose?
+    private var canvas: (center: MKMapPoint, pointsPerPixel: Double, side: Int, dark: Bool, missing: Int, at: Date)?
+    private var needsCanvas = true
     private var composing = false
+    private var canvasShown = false
     /// Tiles around the rider aren't all cached yet; the screen-on 2D map uses snapshots meanwhile.
     private var tilesIncomplete = false
 
@@ -516,73 +519,99 @@ final class NavigationEngine: ObservableObject {
     }
 
     private func frame() {
-        guard usesTiles, let fix, !composing else { return }
+        guard usesTiles, let fix else {
+            // 3D on screen: the snapshot image is the map.
+            if canvasShown { canvasShown = false; state.update { $0.mapCanvas = nil; $0.mapPose = nil; $0.mapRoute = [] } }
+            return
+        }
         let snap = state.snapshot
         let mapRect = DashRenderer.rects(frame: snap.frameSize, layout: snap.layout).map
         guard mapRect.width > 10, mapRect.height > 10 else { return }
+        let now = Date()
         let background = UIApplication.shared.applicationState == .background
         let loc = fix.location
         let speed = max(0, loc.speed)
-        // 5 fps whenever moving (the timer's rate), 2 fps parked, at most 3 fps locked,
-        // and half that in power saver.
-        let nearTurn = (liveNav?.distanceToTurn ?? .greatestFiniteMagnitude) < 400
-        var gap = nearTurn || speed * 3.6 > 5 ? 0.2 : 0.5
-        if background { gap = max(gap, 0.33) }
-        if snap.powerSaver { gap *= 2 }
-        if Date().timeIntervalSince(lastFrameAt) < gap - 0.05 { return }
+        let perMeter = 1 / MKMetersPerMapPointAtLatitude(loc.coordinate.latitude)
 
+        // Where the rider is now, predicted from a fresh fix (an old one, GPS paused while
+        // parked, stays put), and the velocity the renderer extrapolates with.
         var target = MKMapPoint(loc.coordinate)
-        // Predict only from a fresh fix; an old one (GPS paused while parked) stays put.
-        let age = Date().timeIntervalSince(fix.at)
+        var velocity = CGVector.zero
+        let age = now.timeIntervalSince(fix.at)
         if speed > 1.5, loc.course >= 0, age < 3 {
-            let dt = min(1.5, age)
-            target = MKMapPoint(Self.offset(loc.coordinate, meters: speed * dt, bearing: loc.course))
+            target = MKMapPoint(Self.offset(loc.coordinate, meters: speed * min(1.5, age), bearing: loc.course))
+            let rad = loc.course * .pi / 180
+            velocity = CGVector(dx: sin(rad) * speed * perMeter, dy: -cos(rad) * speed * perMeter)
         }
         let headingTarget = mapMode == .northUp ? 0 : targetHeading
-        // Zoom in 50 m steps: a scale that creeps every frame defeats the video encoder's
-        // motion search and the picture breaks up into blocks.
-        let metersTarget = (cameraDistance(speedKmh: speed * 3.6, tilted: false) / 50).rounded() * 50 * metersPerDistance
-        let goal = (point: target, heading: headingTarget, meters: metersTarget)
-        var s = shown ?? goal
-        if s.point.distance(to: target) > 200 {
-            s = goal   // first frame, or a GPS jump: no easing
-        } else {
-            s.point = MKMapPoint(x: s.point.x + (target.x - s.point.x) * 0.5, y: s.point.y + (target.y - s.point.y) * 0.5)
-            var turn = (headingTarget - s.heading).truncatingRemainder(dividingBy: 360)
-            if turn > 180 { turn -= 360 } else if turn < -180 { turn += 360 }
-            // Settle exactly on the target so a straight road is pure sliding, which the
-            // encoder handles cleanly; rotation and zoom are the costly changes.
-            s.heading = abs(turn) < 0.5 ? headingTarget : (s.heading + turn * 0.3 + 360).truncatingRemainder(dividingBy: 360)
-            s.meters = abs(metersTarget - s.meters) < 2 ? metersTarget : s.meters + (metersTarget - s.meters) * 0.15
-        }
-        shown = s
-        // Parked and nothing changed: keep the frame already on the dash.
-        if let last = lastFrame, last.point.distance(to: s.point) < 0.3,
-           abs(last.heading - s.heading) < 0.2, abs(last.meters - s.meters) < 1 { return }
-        lastFrame = s
-        lastFrameAt = Date()
-
-        composing = true
-        let rider = s.point.coordinate
-        let route = routeAhead(CLLocation(latitude: rider.latitude, longitude: rider.longitude))
+        // Zoom in 50 m steps; the renderer eases between them.
+        let tallTarget = (cameraDistance(speedKmh: speed * 3.6, tilted: false) / 50).rounded() * 50
+            * metersPerDistance * perMeter
         let anchor = CGPoint(x: 0.5, y: mapMode == .northUp ? 0.5 : puckTarget)
-        let heading = s.heading, meters = s.meters, dark = isDark
+
+        // Blend GPS corrections in over a few updates instead of jumping.
+        var point = CGPoint(x: target.x, y: target.y)
+        var heading = headingTarget, tall = tallTarget
+        if let pose {
+            let was = pose.point(at: now)
+            if hypot(was.x - point.x, was.y - point.y) < 200 * perMeter {
+                point = CGPoint(x: was.x + (point.x - was.x) * 0.5, y: was.y + (point.y - was.y) * 0.5)
+                heading = pose.heading(at: now)
+                tall = pose.pointsTall(at: now)
+            }
+        }
+        let newPose = MapPose(point: point, velocity: velocity, at: now, heading: heading, headingTarget: headingTarget,
+                              pointsTall: tall, pointsTallTarget: tallTarget, anchor: anchor)
+        pose = newPose
+        let route = routeAhead(CLLocation(latitude: MKMapPoint(x: point.x, y: point.y).coordinate.latitude,
+                                          longitude: MKMapPoint(x: point.x, y: point.y).coordinate.longitude))
+            .map { c -> CGPoint in let p = MKMapPoint(c); return CGPoint(x: p.x, y: p.y) }
+        if canvasShown || !tilesIncomplete || background || forceOffline {
+            state.update { $0.mapPose = newPose; $0.mapRoute = route }
+        }
+
+        // A new canvas when the rider nears its edge, the zoom moved on, or the style changed.
+        let diagonal = hypot(mapRect.width, mapRect.height)
+        let side = Int(diagonal * 1.15 + 160)
+        let ppp = tallTarget / Double(mapRect.height)
+        let dark = isDark
+        var stale = needsCanvas
+        if let c = canvas {
+            let reach = (Double(c.side) - Double(diagonal)) / 2 * c.pointsPerPixel * 0.7
+            stale = stale || abs(c.pointsPerPixel / ppp - 1) > 0.12 || c.side != side || c.dark != dark
+                || MKMapPoint(x: point.x, y: point.y).distance(to: c.center) * perMeter > reach
+                || (c.missing > 0 && now.timeIntervalSince(c.at) > 1)
+        } else {
+            stale = true
+        }
+        guard stale, !composing else { return }
+        needsCanvas = false
+        composing = true
+        // Centre a second ahead, so the canvas lasts longer while moving.
+        let center = MKMapPoint(x: point.x + Double(velocity.dx), y: point.y + Double(velocity.dy))
+        let metersTall = Double(side) * ppp / perMeter
         let showPartial = background || forceOffline
         composeQueue.async { [weak self] in
             guard let self else { return }
-            let result = self.tiles.compose(size: mapRect.size, rider: rider, heading: heading, metersTall: meters,
-                                            anchor: anchor, route: route, dark: dark)
+            let result = self.tiles.compose(size: CGSize(width: side, height: side), rider: center.coordinate, heading: 0,
+                                            metersTall: metersTall, anchor: CGPoint(x: 0.5, y: 0.5), route: [], dark: dark)
             DispatchQueue.main.async {
                 self.composing = false
                 guard let result else { return }
+                self.canvas = (center, ppp, side, dark, result.missing, Date())
                 let incomplete = result.missing > 0
                 if incomplete != self.tilesIncomplete {
                     self.tilesIncomplete = incomplete
                     if incomplete, !showPartial { self.lastSnapshot = nil; self.refreshMap(loc) }
                 }
                 // Screen on with holes in the cache: the snapshot map stays up until it fills.
-                guard !incomplete || showPartial else { return }
-                self.state.update { $0.map = result.image; $0.mapAnchor = anchor }
+                guard !incomplete || showPartial else {
+                    if self.canvasShown { self.canvasShown = false; self.state.update { $0.mapCanvas = nil } }
+                    return
+                }
+                self.canvasShown = true
+                let canvas = MapCanvas(image: result.image, center: CGPoint(x: center.x, y: center.y), pointsPerPixel: ppp)
+                self.state.update { $0.mapCanvas = canvas }
             }
         }
     }
