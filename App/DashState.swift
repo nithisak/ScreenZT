@@ -166,6 +166,8 @@ struct DashSnapshot {
     var speedKmh: Double?
     var nav: DashNav?
     var music: DashMusic?
+    /// Phone hot or battery low: fewer frames and a 2D tile map (no 3D snapshots).
+    var powerSaver = false
 }
 
 /// Everything the dash frame shows. Written from the main thread, read by the encoder queue.

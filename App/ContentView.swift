@@ -76,12 +76,18 @@ final class BridgeModel: ObservableObject {
         NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             self?.note("Thermal state: \(Self.thermal())", "system")
+            self?.updatePowerSaver()
         }
-        // Battery and heat every minute while connected, to correlate with riding.
+        NotificationCenter.default.addObserver(forName: UIDevice.batteryLevelDidChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in self?.updatePowerSaver() }
+        NotificationCenter.default.addObserver(forName: UIDevice.batteryStateDidChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in self?.updatePowerSaver() }
+        // Battery, heat and the app's CPU use every minute while connected, to correlate with riding.
         statusTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             guard let self, self.isRunning else { return }
-            self.note("Battery \(Self.battery()) · thermal \(Self.thermal())", "system")
+            self.note("Battery \(Self.battery()) · thermal \(Self.thermal()) · CPU \(self.cpuSinceLastCheck())", "system")
         }
+        updatePowerSaver()
         if autoConnect {
             DispatchQueue.main.async { [weak self] in self?.connect() }
         }
@@ -183,6 +189,38 @@ final class BridgeModel: ObservableObject {
         updateKeeper()
         updateIdleTimer()
         note("Disconnect requested", "app")
+    }
+
+    /// Why power saver is on (shown on Home), or nil when off. Hot phone (serious/critical) or
+    /// battery under 20 % while not charging; it turns off again once cool and above 25 %.
+    @Published private(set) var powerSaver: String?
+
+    private func updatePowerSaver() {
+        let thermal = ProcessInfo.processInfo.thermalState
+        let level = UIDevice.current.batteryLevel
+        let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+        let hot = thermal == .serious || thermal == .critical
+        let low = level >= 0 && !charging && level < (powerSaver == nil ? 0.2 : 0.25)
+        let reason: String? = hot ? "phone is hot" : low ? "battery low" : nil
+        guard reason != powerSaver else { return }
+        powerSaver = reason
+        dash.update { $0.powerSaver = reason != nil }
+        nav.invalidateMap()
+        note(reason.map { "Power saver on (\($0))" } ?? "Power saver off", "system")
+    }
+
+    private var lastCPU: (seconds: Double, at: Date)?
+
+    /// The app's CPU time over the last interval as a share of one core ("35%").
+    private func cpuSinceLastCheck() -> String {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        let seconds = Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
+            + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+        defer { lastCPU = (seconds, Date()) }
+        guard let last = lastCPU else { return "–" }
+        let wall = Date().timeIntervalSince(last.at)
+        return wall > 0 ? "\(Int(((seconds - last.seconds) / wall * 100).rounded()))%" : "–"
     }
 
     static func thermal() -> String {

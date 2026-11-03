@@ -374,14 +374,21 @@ final class CarbitBridge {
                 if let dash = dashState {
                     source.draw = { ctx, w, h in DashRenderer.draw(dash.snapshot, in: ctx, width: w, height: h) }
                     // Full rate only while navigating or moving; the dash barely changes otherwise.
+                    // Encoder ticks (100 ms) between frames: full rate only when it matters.
+                    // Capped at 10 so the encoder's 1.5 s no-output watchdog never trips.
                     source.frameInterval = {
                         let s = dash.snapshot
+                        let saver = s.powerSaver ? 2 : 1
+                        let nearTurn = (s.nav?.distanceToTurn ?? .greatestFiniteMagnitude) < 400
                         // Eco: ~3 fps near a turn, 2 fps navigating, 1 fps (the clock) otherwise.
                         if s.layout.mode == .eco {
-                            guard let nav = s.nav else { return 10 }
-                            return nav.distanceToTurn < 400 ? 3 : 5
+                            guard s.nav != nil else { return 10 }
+                            return min(10, (nearTurn ? 3 : 5) * saver)
                         }
-                        return s.nav != nil || (s.speedKmh ?? 0) > 5 ? 1 : 3
+                        let speed = s.speedKmh ?? 0
+                        // ~10 fps near turns and on fast roads, 5 fps riding, 2.5 fps parked.
+                        let base = nearTurn || speed > 60 ? 1 : s.nav != nil || speed > 5 ? 2 : 4
+                        return min(10, base * saver)
                     }
                 }
                 source.onLog = { [weak self] msg in

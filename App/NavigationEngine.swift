@@ -500,7 +500,8 @@ final class NavigationEngine: ObservableObject {
     private var tilesIncomplete = false
 
     private var usesTiles: Bool {
-        mapMode != .tilted3D || forceOffline || UIApplication.shared.applicationState == .background
+        mapMode != .tilted3D || forceOffline || state.snapshot.powerSaver
+            || UIApplication.shared.applicationState == .background
     }
 
     private func startFrames() {
@@ -514,11 +515,16 @@ final class NavigationEngine: ObservableObject {
         let mapRect = DashRenderer.rects(frame: snap.frameSize, layout: snap.layout).map
         guard mapRect.width > 10, mapRect.height > 10 else { return }
         let background = UIApplication.shared.applicationState == .background
-        // Locked, the dash gets fewer frames; don't draw more than are sent.
-        if background, Date().timeIntervalSince(lastFrameAt) < 0.33 { return }
-
         let loc = fix.location
         let speed = max(0, loc.speed)
+        // Match the stream's rate (CarbitBridge): 5 fps near turns and fast, 2.5 fps riding
+        // slowly or parked, at most 3 fps locked, and half that in power saver.
+        let nearTurn = (liveNav?.distanceToTurn ?? .greatestFiniteMagnitude) < 400
+        var gap = nearTurn || speed * 3.6 > 30 ? 0.2 : 0.4
+        if background { gap = max(gap, 0.33) }
+        if snap.powerSaver { gap *= 2 }
+        if Date().timeIntervalSince(lastFrameAt) < gap - 0.05 { return }
+
         var target = MKMapPoint(loc.coordinate)
         // Predict only from a fresh fix; an old one (GPS paused while parked) stays put.
         let age = Date().timeIntervalSince(fix.at)

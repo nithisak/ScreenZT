@@ -14,6 +14,14 @@ struct HomeView: View {
         ScrollView {
             VStack(spacing: 14) {
                 HeroCard(model: model, nav: nav)
+                if let reason = model.powerSaver {
+                    Label("Power saver on — \(reason). Fewer frames, 2D map.", systemImage: "leaf.fill")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.yellow)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+                }
                 QuickToggles(model: model, nav: nav, music: music)
                 HomeRow(icon: "location.north.line.fill", title: "Navigation",
                         subtitle: nav.destination?.name.map { "To \($0)" } ?? "Stream maps to dashboard") { tab = .navigation }
