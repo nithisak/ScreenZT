@@ -57,6 +57,7 @@ final class NavigationEngine: ObservableObject {
     /// Spoken prompts (Settings → Voice guidance).
     let voice = VoiceGuide()
     private var tilesCenter: CLLocation?
+    private var tilesDark: Bool?
     private var routeCoordinates: [CLLocationCoordinate2D] = [] {
         didSet { routePoints = routeCoordinates.map { MKMapPoint($0) } }
     }
@@ -405,6 +406,12 @@ final class NavigationEngine: ObservableObject {
             drawingOffline = false
         }
         if UIApplication.shared.applicationState != .background {
+            // At dusk / dawn the other style is needed: fetch it around the rider and the route.
+            if isDark != tilesDark {
+                tilesDark = isDark
+                tilesCenter = nil
+                if !routeCoordinates.isEmpty { tiles.prefetch(routeCoordinates, radius: 800, dark: isDark) }
+            }
             if tilesCenter.map({ loc.distance(from: $0) > 800 }) ?? true {
                 tilesCenter = loc
                 tiles.prefetch([loc.coordinate], radius: 1500, dark: isDark)
@@ -610,14 +617,19 @@ final class NavigationEngine: ObservableObject {
         }
 
         // A new canvas when the rider nears its edge, the zoom moved on, or the style changed.
-        let diagonal = hypot(mapRect.width, mapRect.height)
-        let side = Int(diagonal * 1.15 + 160)
+        // The rider sits at `anchor`, not the centre, so the farthest visible corner sets how
+        // big the canvas must be for any rotation; the spare ring is room to move and zoom.
+        let farCorner = Double(hypot(mapRect.width * max(anchor.x, 1 - anchor.x),
+                                     mapRect.height * max(anchor.y, 1 - anchor.y)))
+        let side = Int(farCorner * 2 * 1.12 + 200)
         let ppp = tallTarget / Double(mapRect.height)
         let dark = isDark
         var stale = needsCanvas
         if let c = canvas {
-            let reach = (Double(c.side) - Double(diagonal)) / 2 * c.pointsPerPixel * 0.7
-            stale = stale || abs(c.pointsPerPixel / ppp - 1) > 0.12 || c.side != side || c.dark != dark
+            // Distance the rider may move before a visible corner could reach the canvas edge,
+            // allowing for the zoom being up to 10 % wider than the canvas was drawn for.
+            let reach = (Double(c.side) / 2 - farCorner * 1.1) * c.pointsPerPixel * 0.8
+            stale = stale || abs(c.pointsPerPixel / ppp - 1) > 0.08 || c.side != side || c.dark != dark
                 || MKMapPoint(x: point.x, y: point.y).distance(to: c.center) * perMeter > reach
                 || (c.missing > 0 && now.timeIntervalSince(c.at) > 1)
         } else {

@@ -225,19 +225,29 @@ final class MapTileCache {
         let y0 = Int(floor((r.y + visible.minY) / t)), y1 = Int(floor((r.y + visible.maxY) / t))
         guard x1 - x0 < 12, y1 - y0 < 12 else { return nil }
 
+        // One style for the whole picture: around dusk only some tiles may exist in the wanted
+        // style, and mixing dark and light ones looked like a broken patchwork.
+        var have = 0, haveOther = 0
+        for y in y0...y1 {
+            for x in x0...x1 {
+                if has(Key(x: x, y: y, dark: dark)) { have += 1 }
+                if has(Key(x: x, y: y, dark: !dark)) { haveOther += 1 }
+            }
+        }
+        let style = haveOther > have ? !dark : dark
         var missing = 0
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
         let rendered = UIGraphicsImageRenderer(size: size, format: format).image { context in
             let ctx = context.cgContext
-            (dark ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.96, green: 0.95, blue: 0.92, alpha: 1)).setFill()
+            (style ? UIColor(white: 0.13, alpha: 1) : UIColor(red: 0.96, green: 0.95, blue: 0.92, alpha: 1)).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             ctx.concatenate(toPixels)
             ctx.interpolationQuality = .medium
             for y in y0...y1 {
                 for x in x0...x1 {
-                    guard let tile = self.image(x: x, y: y, dark: dark) else { missing += 1; continue }
+                    guard let tile = self.image(Key(x: x, y: y, dark: style)) else { missing += 1; continue }
                     // 0.5 px overlap hides seams between tiles.
                     let pad = 0.5 / scale
                     UIImage(cgImage: tile).draw(in: CGRect(x: Double(x) * t - r.x - pad, y: Double(y) * t - r.y - pad,
@@ -295,10 +305,14 @@ final class MapTileCache {
         return keys
     }
 
-    /// Lists cached tiles and drops the oldest beyond `maxFiles` (about 50 KB each).
+    /// Lists cached tiles, deletes ones from older tile versions (v3's were misaligned), and
+    /// drops the oldest beyond `maxFiles` (about 50 KB each).
     private func prune() {
         let fm = FileManager.default
-        let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let current = String(Key(x: 0, y: 0, dark: false).file.prefix(while: { $0 != "-" })) + "-"
+        var files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for url in files where !url.lastPathComponent.hasPrefix(current) { try? fm.removeItem(at: url) }
+        files.removeAll { !$0.lastPathComponent.hasPrefix(current) }
         var kept = files
         if files.count > Self.maxFiles {
             let dated = files.map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) }

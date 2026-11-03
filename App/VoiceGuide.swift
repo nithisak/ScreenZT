@@ -36,6 +36,8 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
     private var stepKey = ""
     private var spoken = Stage.none
     private var arrived = false
+    /// A "continue for …" prompt is owed after the last turn.
+    private var continueDue = false
 
     override init() {
         super.init()
@@ -58,11 +60,20 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
     // MARK: - Prompts
 
     /// Called on every navigation update with the next maneuver. `key` changes whenever the
-    /// maneuver does (new step or new route), which re-arms the prompts.
+    /// maneuver does (new step or new route), which re-arms the prompts:
+    /// 1. right after a turn, when the next one is far: "ตรงไปอีก 3 กิโลเมตร"
+    /// 2. a heads-up with the full instruction: 2 km out on fast roads, 1 km at normal
+    ///    speed, 500 m in town — "อีก 1 กิโลเมตร เลี้ยวซ้าย เข้าถนน…"
+    /// 3. about 10 seconds before, short: "อีก 200 เมตร เลี้ยวซ้าย แล้วเลี้ยวขวา"
+    /// 4. at the turn: "เลี้ยวซ้าย"
     func update(key: String, maneuver: DashManeuver, instruction: String, distance: Double,
                 speed: Double, then: DashManeuver?) {
         guard enabled else { return }
-        if key != stepKey { stepKey = key; spoken = .none }
+        if key != stepKey {
+            stepKey = key
+            spoken = .none
+            continueDue = true
+        }
         if maneuver == .arrive {
             if !arrived, distance < 40 {
                 arrived = true
@@ -71,30 +82,39 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
                 arrived = false
             }
         }
-        let v = max(speed, 5)   // m/s; parked or crawling still gets the near prompt
+        let v = max(speed, 5)   // m/s; parked or crawling still gets the prompts
         let nowAt = max(25, v * 3)
-        let nearAt = min(500, max(150, v * 15))
-        let farAt = 1_000.0
+        let nearAt = min(400, max(120, v * 10))
+        let farAt: Double = v > 70 / 3.6 ? 2_000 : v > 35 / 3.6 ? 1_000 : 500
+        // Arrival's "instruction" is the destination's name, and Apple's text for a U-turn
+        // slot may read "turn right": say what happens instead.
+        let full = maneuver == .arrive || maneuver == .uTurn ? Self.word(maneuver) : instruction
+        var short = Self.word(maneuver)
+        if let then, then != .straight { short += Self.thai ? " แล้ว\(Self.word(then))" : ", then \(Self.word(then))" }
 
         if distance <= nowAt {
             guard spoken.rawValue < Stage.now.rawValue else { return }
             spoken = .now
             // "Continue" steps and arrival don't need a call at the point itself.
             guard maneuver != .straight, maneuver != .arrive else { return }
-            var text = Self.word(maneuver)
-            if let then, then != .straight { text += Self.thai ? " แล้ว\(Self.word(then))" : ", then \(Self.word(then))" }
-            speak(text)
+            speak(short)
         } else if distance <= nearAt {
             guard spoken.rawValue < Stage.near.rawValue else { return }
+            // Straight-on steps only get one prompt, and the heads-up already said it.
+            if maneuver == .straight, spoken == .far { spoken = .near; return }
+            let first = spoken == .none
             spoken = .near
-            // Arrival's "instruction" is the destination's name; say what happens instead.
-            // Say "U-turn" even when Apple's text reads "turn right" (see NavigationEngine).
-            let what = maneuver == .arrive || maneuver == .uTurn ? Self.word(maneuver) : instruction
-            speak("\(Self.inDistance(distance)) \(what)")
-        } else if distance <= farAt, v > 50 / 3.6 {
+            // No heads-up was given (short step): the full instruction now, else the short one.
+            speak("\(Self.inDistance(distance)) \(first ? full : short)")
+        } else if distance <= farAt {
             guard spoken.rawValue < Stage.far.rawValue else { return }
             spoken = .far
-            speak("\(Self.inDistance(distance)) \(Self.word(maneuver))")
+            speak("\(Self.inDistance(distance)) \(full)")
+        } else if continueDue, distance > farAt + 300 {
+            // Just past a turn with a long way to the next: say how far to keep going.
+            continueDue = false
+            speak(Self.thai ? "ตรงไปอีก \(Self.spokenDistance(distance))"
+                            : "Continue for \(Self.spokenDistance(distance))")
         }
     }
 
@@ -111,6 +131,7 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
         stepKey = ""
         spoken = .none
         arrived = false
+        continueDue = false
     }
 
     /// Plays a sample with the current settings (Settings → Voice → Test).
@@ -171,7 +192,8 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
 
     static func spokenDistance(_ meters: Double) -> String {
         if meters >= 950 {
-            let km = (meters / 500).rounded() / 2   // nearest half kilometre
+            // Nearest half kilometre; whole kilometres from 10 km.
+            let km = meters >= 9_750 ? (meters / 1000).rounded() : (meters / 500).rounded() / 2
             let text = km == km.rounded() ? String(Int(km)) : String(format: "%.1f", km)
             return thai ? "\(text) กิโลเมตร" : "\(text) kilometer\(km == 1 ? "" : "s")"
         }
