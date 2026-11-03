@@ -34,6 +34,8 @@ final class BridgeModel: ObservableObject {
     @Published var wifiStatus = ""
     @Published private(set) var isRunning = false
     @Published private(set) var linked = false
+    /// The dash has connected at least once; until then Home shows the setup steps.
+    @Published private(set) var pairedBefore = UserDefaults.standard.bool(forKey: "pairedBefore")
     /// Set by "Stop everything": auto-connect and background location stay off until Connect.
     @Published private(set) var stopped = false
     var link: Link { !isRunning ? .off : linked ? .connected : .searching }
@@ -59,6 +61,10 @@ final class BridgeModel: ObservableObject {
         bridge.onLink = { [weak self] up in
             DispatchQueue.main.async { [weak self] in
                 self?.linked = up
+                if up, self?.pairedBefore == false {
+                    self?.pairedBefore = true
+                    UserDefaults.standard.set(true, forKey: "pairedBefore")
+                }
                 self?.note(up ? "Dash connected" : "Dash disconnected", "dash")
             }
         }
@@ -123,29 +129,29 @@ final class BridgeModel: ObservableObject {
 
     func parseQRCode() {
         guard let data = BikePairing.parse(qrInput) else {
-            pairingStatus = "QR not recognized (needs an EasyConn/Carbit pairing QR)"
+            pairingStatus = String(localized: "QR not recognized (needs an EasyConn/Carbit pairing QR)")
             return
         }
         pairing = data
-        pairingStatus = "QR read · model \(data.modelID ?? "unknown")"
+        pairingStatus = String(localized: "QR read · model \(data.modelID ?? "unknown")")
         note("Pairing QR read (model \(data.modelID ?? "?"), action \(data.action))", "pairing")
     }
 
     func joinWiFi() {
-        guard let pairing else { wifiStatus = "Scan or paste the QR first"; return }
+        guard let pairing else { wifiStatus = String(localized: "Scan or paste the QR first"); return }
         guard !pairing.requiresPhoneHotspot else {
-            wifiStatus = "This QR asks the bike to join a phone hotspot — not supported yet"
+            wifiStatus = String(localized: "This QR asks the bike to join a phone hotspot — not supported yet")
             return
         }
         guard !pairing.isWiFiDirect || pairing.isAPMode else {
-            wifiStatus = "Wi-Fi Direct-only QR is not supported on iPhone"
+            wifiStatus = String(localized: "Wi-Fi Direct-only QR is not supported on iPhone")
             return
         }
-        wifiStatus = "Waiting for iOS permission…"
+        wifiStatus = String(localized: "Waiting for iOS permission…")
         BikeWiFi.join(ssid: pairing.ssid, password: pairing.password) { [weak self] result in
             DispatchQueue.main.async {
                 switch result {
-                case .success: self?.wifiStatus = "Joined — iOS will reconnect to it automatically"
+                case .success: self?.wifiStatus = String(localized: "Joined — iOS will reconnect to it automatically")
                 // Sideloaded builds (free Apple ID) lack the Hotspot Configuration entitlement.
                 case .failure(let e):
                     self?.note("Wi-Fi auto-join unavailable: \(e.localizedDescription)", "pairing")
@@ -159,8 +165,7 @@ final class BridgeModel: ObservableObject {
     /// Settings so the rider only has to tap the network and paste. Needed once; iOS remembers it.
     private func joinManually(_ pairing: BikePairing) {
         if !pairing.password.isEmpty { UIPasteboard.general.string = pairing.password }
-        wifiStatus = "Password copied. In Wi-Fi, tap \"\(pairing.ssid)\", paste, then come back — "
-            + "only needed once."
+        wifiStatus = String(localized: "Password copied. In Wi-Fi, tap \"\(pairing.ssid)\", paste, then come back — only needed once.")
         let settings = URL(string: UIApplication.openSettingsURLString)
         #if APPSTORE
         // App Store builds get the Hotspot entitlement, so this path is rare; avoid private URLs.
@@ -201,7 +206,7 @@ final class BridgeModel: ObservableObject {
         let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
         let hot = thermal == .serious || thermal == .critical
         let low = level >= 0 && !charging && level < (powerSaver == nil ? 0.2 : 0.25)
-        let reason: String? = hot ? "phone is hot" : low ? "battery low" : nil
+        let reason: String? = hot ? String(localized: "phone is hot") : low ? String(localized: "battery low") : nil
         guard reason != powerSaver else { return }
         powerSaver = reason
         dash.update { $0.powerSaver = reason != nil }
@@ -301,7 +306,7 @@ struct QuickToggles: View {
     @ObservedObject var music: MusicService
 
     var body: some View {
-        HStack(spacing: 10) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
             // Pick a layout from a menu rather than cycling through all of them.
             Menu {
                 Picker("Dash layout", selection: $model.layout.preset) {
@@ -322,6 +327,7 @@ struct QuickToggles: View {
             chip(nav.mapMode == .tilted3D ? "3D map" : "2D map", icon: "map.fill", on: nav.mapMode == .tilted3D) {
                 nav.mapMode = nav.mapMode == .tilted3D ? .headingUp : .tilted3D
             }
+            VoiceChip(voice: nav.voice, label: chipLabel)
             chip("Auto", icon: "arrow.triangle.2.circlepath", on: model.autoConnect) { model.autoConnect.toggle() }
         }
     }
@@ -335,12 +341,25 @@ struct QuickToggles: View {
     private func chipLabel(_ title: String, icon: String, on: Bool) -> some View {
         VStack(spacing: 6) {
             Image(systemName: icon).font(.title3)
-            Text(title).font(.caption.bold()).lineLimit(1)
+            Text(LocalizedStringKey(title)).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 50)
         .padding(.vertical, 12)
         .foregroundStyle(on ? Color.black : Color.primary)
         .background(on ? Theme.accent : Theme.panel, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// Voice on/off chip; observes the voice guide so it updates when toggled elsewhere.
+private struct VoiceChip<L: View>: View {
+    @ObservedObject var voice: VoiceGuide
+    let label: (String, String, Bool) -> L
+
+    var body: some View {
+        Button { voice.enabled.toggle() } label: {
+            label("Voice", voice.enabled ? "speaker.wave.2.fill" : "speaker.slash.fill", voice.enabled)
+        }
+        .buttonStyle(.plain)
     }
 }
 

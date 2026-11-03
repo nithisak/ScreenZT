@@ -90,9 +90,9 @@ struct PlacePreview: View {
 
                     HStack {
                         Menu {
-                            Button { save(.home, "Home") } label: { Label("Set as Home", systemImage: "house.fill") }
-                            Button { save(.work, "Work") } label: { Label("Set as Work", systemImage: "briefcase.fill") }
-                            Button { save(.star, "Favorites") } label: { Label("Add to Favorites", systemImage: "star.fill") }
+                            Button { save(.home, String(localized: "Home")) } label: { Label("Set as Home", systemImage: "house.fill") }
+                            Button { save(.work, String(localized: "Work")) } label: { Label("Set as Work", systemImage: "briefcase.fill") }
+                            Button { save(.star, String(localized: "Favorites")) } label: { Label("Add to Favorites", systemImage: "star.fill") }
                         } label: {
                             Label("Save place", systemImage: "star")
                         }
@@ -130,7 +130,7 @@ struct PlacePreview: View {
             NavigationEngine.applyRoadRules(request)
             if let response = try? await MKDirections(request: request).calculateETA() {
                 let minutes = max(1, Int((response.expectedTravelTime / 60).rounded()))
-                let time = minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min"
+                let time = minutes >= 60 ? String(localized: "\(minutes / 60) h \(minutes % 60) min") : String(localized: "\(minutes) min")
                 eta = "\(time) · \(DashRenderer.distanceText(response.distance))"
             }
         }
@@ -184,7 +184,7 @@ struct MapPinPicker: View {
                 }
             }
             .overlay(alignment: .top) {
-                Text(pin == nil ? "Tap the map to drop a pin" : "Tap again to move the pin")
+                Text(pin == nil ? String(localized: "Tap the map to drop a pin") : String(localized: "Tap again to move the pin"))
                     .font(.subheadline.bold())
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.ultraThinMaterial, in: Capsule())
@@ -192,7 +192,7 @@ struct MapPinPicker: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button(action: use) {
-                    Label(resolving ? "Finding address…" : "Use this place", systemImage: "mappin.and.ellipse")
+                    Label(resolving ? String(localized: "Finding address…") : String(localized: "Use this place"), systemImage: "mappin.and.ellipse")
                         .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
                 }
                 .buttonStyle(.borderedProminent)

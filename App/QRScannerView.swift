@@ -42,7 +42,7 @@ final class ScannerController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        message.text = "Point your iPhone camera at the bike pairing QR · tap to focus"
+        message.text = String(localized: "Point your iPhone camera at the bike pairing QR · tap to focus")
         message.textAlignment = .center
         message.numberOfLines = 0
         message.textColor = .white
@@ -67,7 +67,7 @@ final class ScannerController: UIViewController {
         view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapToFocus(_:))))
         AVCaptureDevice.requestAccess(for: .video) { [weak self] approved in
             guard approved else {
-                DispatchQueue.main.async { self?.message.text = "Camera permission denied — paste QR instead" }
+                DispatchQueue.main.async { self?.message.text = String(localized: "Camera permission denied — paste QR instead") }
                 return
             }
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.configureCamera() }

@@ -13,7 +13,7 @@ private struct VoiceButton: View {
         }
         .buttonStyle(.bordered)
         .tint(voice.enabled ? Theme.accent : .secondary)
-        .accessibilityLabel(voice.enabled ? "Mute directions" : "Unmute directions")
+        .accessibilityLabel(voice.enabled ? String(localized: "Mute directions") : String(localized: "Unmute directions"))
     }
 }
 
@@ -163,7 +163,7 @@ struct NavigationPanel: View {
                 Button("Clear") { search.clearResults() }.font(.caption)
             }
             ForEach(search.results, id: \.self) { item in
-                placeRow(icon: "mappin.circle.fill", title: item.name ?? "Unnamed place",
+                placeRow(icon: "mappin.circle.fill", title: item.name ?? String(localized: "Unnamed place"),
                          subtitle: item.placemark.title ?? "", trailing: search.distanceText(item)) { show(item) }
             }
         }
@@ -171,8 +171,8 @@ struct NavigationPanel: View {
 
     @ViewBuilder private var savedAndRecent: some View {
         HStack(spacing: 10) {
-            savedButton(.home, title: "Home", icon: "house.fill")
-            savedButton(.work, title: "Work", icon: "briefcase.fill")
+            savedButton(.home, title: String(localized: "Home"), icon: "house.fill")
+            savedButton(.work, title: String(localized: "Work"), icon: "briefcase.fill")
         }
         let stars = nav.saved.filter { $0.kind == .star }
         if !stars.isEmpty {
@@ -199,13 +199,13 @@ struct NavigationPanel: View {
         let entry = nav.savedPlace(kind)
         return Button {
             if let entry { show(NavigationEngine.item(from: entry.place)) }
-            else { search.message = "Open any place and choose Save place → Set as \(title)" }
+            else { search.message = String(localized: "Open any place and choose Save place → Set as \(title)") }
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: icon).font(.title3).foregroundStyle(entry == nil ? Color.secondary : Theme.accent)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.subheadline.bold())
-                    Text(entry?.place.name ?? "Not set").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(entry?.place.name ?? String(localized: "Not set")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -273,9 +273,9 @@ struct MusicPanel: View {
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(music.title.isEmpty ? "Nothing playing" : music.title)
+                    Text(music.title.isEmpty ? String(localized: "Nothing playing") : music.title)
                         .font(.subheadline.bold()).lineLimit(1)
-                    Text(music.title.isEmpty ? "Play music and it shows on the dash" : music.artist)
+                    Text(music.title.isEmpty ? String(localized: "Play music and it shows on the dash") : music.artist)
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if music.showLyrics && !music.title.isEmpty {
                         Label(music.hasLyrics ? "Lyrics on the dash" : "No synced lyrics for this song",

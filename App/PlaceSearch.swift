@@ -9,11 +9,11 @@ final class PlaceSearch: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .fuel: return "Fuel"
-            case .convenience: return "7-Eleven"
-            case .cafe: return "Café"
-            case .food: return "Food"
-            case .parking: return "Parking"
+            case .fuel: return String(localized: "Fuel")
+            case .convenience: return String(localized: "7-Eleven")
+            case .cafe: return String(localized: "Café")
+            case .food: return String(localized: "Food")
+            case .parking: return String(localized: "Parking")
             }
         }
         var icon: String {
@@ -95,7 +95,7 @@ final class PlaceSearch: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
         if let loc = location() {
             request.region = MKCoordinateRegion(center: loc.coordinate, latitudinalMeters: 50_000, longitudinalMeters: 50_000)
         }
-        run(MKLocalSearch(request: request), title: "Results for \"\(text)\"", byDistance: false)
+        run(MKLocalSearch(request: request), title: String(localized: "Results for \"\(text)\""), byDistance: false)
     }
 
     // MARK: - Nearby
@@ -116,7 +116,7 @@ final class PlaceSearch: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
             }
             search = MKLocalSearch(request: request)
         }
-        run(search, title: "\(category.label) nearby", byDistance: true)
+        run(search, title: String(localized: "\(category.label) nearby"), byDistance: true)
     }
 
     private func run(_ search: MKLocalSearch, title: String, byDistance: Bool) {
@@ -131,7 +131,7 @@ final class PlaceSearch: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
                 items.sort { Self.distance(loc, $0) < Self.distance(loc, $1) }
             }
             self.results = Array(items.prefix(12))
-            self.message = items.isEmpty ? (error == nil ? "Nothing found nearby" : "Search failed — check the internet") : ""
+            self.message = items.isEmpty ? (error == nil ? String(localized: "Nothing found nearby") : String(localized: "Search failed — check the internet")) : ""
         }
     }
 
@@ -158,12 +158,12 @@ final class PlaceSearch: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
             return
         }
         guard let url = Self.firstURL(in: text) else {
-            message = "No map location in the copied text"
+            message = String(localized: "No map location in the copied text")
             done(nil)
             return
         }
         busy = true
-        message = "Reading link…"
+        message = String(localized: "Reading link…")
         // Short links redirect to the full URL, which carries the coordinates.
         URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 10)) { [weak self] _, response, _ in
             let final = response?.url?.absoluteString.removingPercentEncoding ?? text
@@ -178,7 +178,7 @@ final class PlaceSearch: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
                     self.searchAll()
                     done(nil)
                 } else {
-                    self.message = "Couldn't find a location in that link"
+                    self.message = String(localized: "Couldn't find a location in that link")
                     done(nil)
                 }
             }
@@ -187,7 +187,7 @@ final class PlaceSearch: NSObject, ObservableObject, MKLocalSearchCompleterDeleg
 
     static func item(at c: CLLocationCoordinate2D, name: String?) -> MKMapItem {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: c))
-        item.name = name ?? "Pinned location"
+        item.name = name ?? String(localized: "Pinned location")
         return item
     }
 

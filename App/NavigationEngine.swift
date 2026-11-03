@@ -70,9 +70,9 @@ final class NavigationEngine: ObservableObject {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .tilted3D: return "3D (tilted)"
-            case .headingUp: return "2D, direction up"
-            case .northUp: return "2D, north up"
+            case .tilted3D: return String(localized: "3D (tilted)")
+            case .headingUp: return String(localized: "2D, direction up")
+            case .northUp: return String(localized: "2D, north up")
             }
         }
     }
@@ -121,12 +121,12 @@ final class NavigationEngine: ObservableObject {
             request.region = MKCoordinateRegion(center: location.coordinate,
                                                 latitudinalMeters: 50_000, longitudinalMeters: 50_000)
         }
-        summary = "Searching…"
+        summary = String(localized: "Searching…")
         MKLocalSearch(request: request).start { [weak self] response, error in
             guard let self else { return }
             self.results = Array((response?.mapItems ?? []).prefix(6))
-            self.summary = error.map { "Search failed: \($0.localizedDescription)" }
-                ?? (self.results.isEmpty ? "No results" : "")
+            self.summary = error.map { String(localized: "Search failed: \($0.localizedDescription)") }
+                ?? (self.results.isEmpty ? String(localized: "No results") : "")
         }
     }
 
@@ -149,7 +149,7 @@ final class NavigationEngine: ObservableObject {
         results = []
         route = nil
         stepIndex = 0
-        summary = location == nil ? "Waiting for GPS…" : "Routing…"
+        summary = location == nil ? String(localized: "Waiting for GPS…") : String(localized: "Routing…")
         requestRoute()
     }
 
@@ -271,7 +271,7 @@ final class NavigationEngine: ObservableObject {
             self.routing = false
             guard self.destination != nil else { return }
             guard let route = response?.routes.first else {
-                self.summary = "No route: \(error?.localizedDescription ?? "unknown error")"
+                self.summary = String(localized: "No route: \(error?.localizedDescription ?? "unknown error")")
                 self.onLog?(self.summary)
                 return
             }
@@ -290,7 +290,7 @@ final class NavigationEngine: ObservableObject {
             // Nothing new to fetch means the route is already cached.
             if self.mapDownload == nil { self.mapReady = true }
             self.stepIndex = 0
-            self.summary = "\(DashRenderer.distanceText(route.distance)) · \(Int(route.expectedTravelTime / 60)) min"
+            self.summary = String(localized: "\(DashRenderer.distanceText(route.distance)) · \(Int(route.expectedTravelTime / 60)) min")
             self.lastSnapshot = nil
             if let loc = self.location { self.advance(loc); self.refreshMap(loc) }
         }
@@ -333,7 +333,7 @@ final class NavigationEngine: ObservableObject {
         let offCurrent = Self.distance(from: loc, to: steps[stepIndex]) > 60
         let offNext = arriving || Self.distance(from: loc, to: steps[stepIndex + 1]) > 60
         if offCurrent && offNext && Date().timeIntervalSince(lastReroute) > 15 {
-            summary = "Rerouting…"
+            summary = String(localized: "Rerouting…")
             voice.rerouting()
             onLog?("Off route — rerouting")
             requestRoute()

@@ -4,19 +4,87 @@ import AVFoundation
 
 struct SettingsView: View {
     @ObservedObject var model: BridgeModel
+
+    var body: some View {
+        List {
+            Section {
+                link("Bike connection", "Pairing, Wi-Fi, auto-connect", icon: "link", color: Theme.accent) {
+                    ConnectionSettingsPage(model: model)
+                }
+                link("Dash screen", "Layout, preview, fit to the dash", icon: "rectangle.on.rectangle", color: .blue) {
+                    DashSettingsPage(model: model)
+                }
+                link("Navigation", "Voice, 2D / 3D map, motorways", icon: "location.north.line.fill", color: Theme.good) {
+                    NavigationSettingsPage(model: model)
+                }
+                link("Music", "Spotify, Apple Music, lyrics", icon: "music.note", color: .pink) {
+                    MusicSettingsPage(music: model.music)
+                }
+            }
+            #if !APPSTORE
+            Section {
+                link("Testing without riding", "Simulated ride, locked-phone map", icon: "testtube.2", color: .orange) {
+                    TestingSettingsPage(model: model)
+                }
+            }
+            #endif
+            Section {
+                link("Status & logs", "Bike, phone and connection info", icon: "chart.bar.fill", color: .gray) {
+                    StatusView(model: model, music: model.music, nav: model.nav)
+                }
+                link("About", "Version, acknowledgments", icon: "info.circle.fill", color: .gray) {
+                    AboutPage()
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func link<D: View>(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey, icon: String, color: Color,
+                               @ViewBuilder destination: @escaping () -> D) -> some View {
+        NavigationLink(destination: destination) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.body.bold())
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(color.opacity(0.85), in: RoundedRectangle(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body.weight(.semibold))
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+}
+
+/// Shared look for the settings sub-pages.
+private struct SettingsPage<Content: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Form { content }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct ConnectionSettingsPage: View {
+    @ObservedObject var model: BridgeModel
     @State private var scannerOpen = false
 
     var body: some View {
-        Form {
+        SettingsPage(title: "Bike connection") {
             Section {
                 Toggle("Auto-connect", isOn: $model.autoConnect)
                 Toggle("Keep iPhone screen on", isOn: $model.keepScreenOn)
-                TextField("Bike IP (blank = find automatically)", text: $model.manualHost)
-                    .keyboardType(.numbersAndPunctuation)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            } header: {
-                Text("Connection")
             } footer: {
                 Text("Auto-connect starts on launch and keeps retrying, so the dash comes back when you switch the bike on. Leaving the screen off saves battery and keeps the phone cooler.")
             }
@@ -35,7 +103,9 @@ struct SettingsView: View {
                     Text(model.pairingStatus).font(.caption).foregroundStyle(.secondary)
                 }
                 if let pairing = model.pairing {
-                    LabeledContent("Bike Wi-Fi", value: pairing.ssid.isEmpty ? "phone hotspot" : pairing.ssid)
+                    LabeledContent("Bike Wi-Fi") {
+                        Text(verbatim: pairing.ssid.isEmpty ? String(localized: "phone hotspot") : pairing.ssid)
+                    }
                     Button { model.joinWiFi() } label: {
                         Label("Connect to bike Wi-Fi", systemImage: "wifi")
                     }
@@ -55,28 +125,41 @@ struct SettingsView: View {
             }
 
             Section {
+                TextField("Bike IP (blank = find automatically)", text: $model.manualHost)
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("Advanced")
+            } footer: {
+                Text("Only needed if the bike isn't found automatically.")
+            }
+        }
+        .sheet(isPresented: $scannerOpen) {
+            QRScannerView(onCode: { code in
+                model.qrInput = code
+                model.parseQRCode()
+                scannerOpen = false
+            }, onClose: { scannerOpen = false })
+        }
+    }
+}
+
+private struct DashSettingsPage: View {
+    @ObservedObject var model: BridgeModel
+
+    var body: some View {
+        SettingsPage(title: "Dash screen") {
+            Section {
                 LayoutPresetGrid(selection: $model.layout.preset)
                     .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
                 NavigationLink { DashPreviewView(model: model) } label: {
                     Label("Preview dash on this phone", systemImage: "rectangle.on.rectangle")
                 }
             } header: {
-                Text("Dash layout")
+                Text("Layout")
             } footer: {
-                Text("Changes show on the dash right away.")
-            }
-
-            MusicSettings(music: model.music)
-
-            VoiceSettings(voice: model.nav.voice)
-
-            Section {
-                MapModePicker(nav: model.nav)
-                RoadRulesToggle(nav: model.nav)
-            } header: {
-                Text("Dash map")
-            } footer: {
-                Text("2D glides smoothly with every movement. 3D tilts the camera forward like a car navigator but updates in steps, and turns 2D while the phone is locked. Motorcycles under 400 cc may not use motorways or expressways in Thailand.")
+                Text("Changes show on the dash right away. Eco is the lightest on the phone's battery.")
             }
 
             Section {
@@ -86,42 +169,70 @@ struct SettingsView: View {
             } footer: {
                 Text("Turn on the yellow frame, then move and resize until the dashed line sits just above the dash's rpm/fuel bar.")
             }
+        }
+    }
+}
 
-            #if !APPSTORE
+private struct NavigationSettingsPage: View {
+    @ObservedObject var model: BridgeModel
+
+    var body: some View {
+        SettingsPage(title: "Navigation") {
+            VoiceSettings(voice: model.nav.voice)
+
+            Section {
+                MapModePicker(nav: model.nav)
+                RoadRulesToggle(nav: model.nav)
+            } header: {
+                Text("Map and route")
+            } footer: {
+                Text("2D glides smoothly with every movement. 3D tilts the camera forward like a car navigator but updates in steps, and turns 2D while the phone is locked. Motorcycles under 400 cc may not use motorways or expressways in Thailand.")
+            }
+        }
+    }
+}
+
+private struct MusicSettingsPage: View {
+    let music: MusicService
+
+    var body: some View {
+        SettingsPage(title: "Music") { MusicSettings(music: music) }
+    }
+}
+
+#if !APPSTORE
+private struct TestingSettingsPage: View {
+    @ObservedObject var model: BridgeModel
+
+    var body: some View {
+        SettingsPage(title: "Testing without riding") {
             Section {
                 TestingSettings(nav: model.nav)
                 NavigationLink { DashPreviewView(model: model) } label: {
                     Label("Preview dash on this phone", systemImage: "rectangle.on.rectangle")
                 }
-            } header: {
-                Text("Testing without riding")
             } footer: {
                 Text("Pick a destination, then turn on the simulated ride: the app drives the route at 40 km/h with fake GPS. \"Map like locked phone\" draws the dash map from the cached tiles with the screen on, so you can see it in the preview.")
             }
-            #endif
+        }
+    }
+}
+#endif
 
-            Section("About") {
-                LabeledContent("Version", value: Self.version)
+private struct AboutPage: View {
+    var body: some View {
+        SettingsPage(title: "About") {
+            Section {
+                LabeledContent("Version") { Text(verbatim: Self.version) }
                 Text("Logs: Files app → On My iPhone → ScreenZT → Logs").font(.caption)
                 NavigationLink { AcknowledgmentsView() } label: { Text("Acknowledgments") }
                 Text("© 2026 nithisak. Not affiliated with Zontes, CFMoto, Carbit, Apple or Spotify.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.background.ignoresSafeArea())
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $scannerOpen) {
-            QRScannerView(onCode: { code in
-                model.qrInput = code
-                model.parseQRCode()
-                scannerOpen = false
-            }, onClose: { scannerOpen = false })
-        }
     }
 
-    private static var version: String {
+    static var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
     }
@@ -157,8 +268,8 @@ private struct VoiceSettings: View {
 
     private static func quality(_ v: AVSpeechSynthesisVoice) -> String {
         switch v.quality {
-        case .premium: return " (premium)"
-        case .enhanced: return " (enhanced)"
+        case .premium: return String(localized: " (premium)")
+        case .enhanced: return String(localized: " (enhanced)")
         default: return ""
         }
     }
@@ -338,7 +449,7 @@ private struct MusicSettings: View {
             }
             // Spotify linking needs the music service running.
             if music.enabled, music.spotifyLinked {
-                LabeledContent("Spotify", value: music.spotifyConnected ? "Connected" : "Linked — open Spotify")
+                LabeledContent("Spotify", value: music.spotifyConnected ? String(localized: "Connected") : String(localized: "Linked — open Spotify"))
                 Button("Re-link Spotify") { music.spotify.link() }
                 Button("Unlink Spotify", role: .destructive) { music.spotify.unlink() }
             } else if music.enabled {

@@ -14,6 +14,9 @@ struct HomeView: View {
         ScrollView {
             VStack(spacing: 14) {
                 HeroCard(model: model, nav: nav)
+                if !model.pairedBefore {
+                    SetupCard(model: model)
+                }
                 if let reason = model.powerSaver {
                     Label("Power saver on — \(reason). Fewer frames, 2D map.", systemImage: "leaf.fill")
                         .font(.footnote)
@@ -22,13 +25,11 @@ struct HomeView: View {
                         .padding(12)
                         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
                 }
+                QuickDestinations(model: model, nav: nav, tab: $tab)
+                NowCard(nav: nav, music: music, tab: $tab)
                 QuickToggles(model: model, nav: nav, music: music)
-                HomeRow(icon: "location.north.line.fill", title: "Navigation",
-                        subtitle: nav.destination?.name.map { "To \($0)" } ?? "Stream maps to dashboard") { tab = .navigation }
-                HomeRow(icon: "music.note", title: "Media",
-                        subtitle: music.title.isEmpty ? "Stream music & lyrics" : music.title) { tab = .media }
                 NavigationLink { StatusView(model: model, music: music, nav: nav) } label: {
-                    HomeRowLabel(icon: "chart.bar.fill", title: "Status", subtitle: "Bike & connection info")
+                    HomeRowLabel(icon: "chart.bar.fill", title: "Status & logs", subtitle: "Bike, phone and connection info")
                 }
                 .buttonStyle(.plain)
                 Text("Ride parked when changing settings. ScreenZT does not modify the motorcycle and is not a certified navigation or safety system.")
@@ -52,40 +53,39 @@ struct BrandTitle: View {
     var body: some View {
         HStack(spacing: 8) {
             Image("Logo").resizable().frame(width: 26, height: 26).clipShape(RoundedRectangle(cornerRadius: 6))
-            (Text("Screen").foregroundStyle(.white) + Text("ZT").foregroundStyle(Theme.accent))
+            (Text(verbatim: "Screen").foregroundStyle(.white) + Text(verbatim: "ZT").foregroundStyle(Theme.accent))
                 .font(.system(size: 19, weight: .heavy, design: .rounded).italic())
         }
     }
 }
 
-/// Connection hero: logo, live status pill, one big button, and Stop everything.
+/// Connection status: a live pill, a hint, one big button, and Stop everything.
 struct HeroCard: View {
     @ObservedObject var model: BridgeModel
     @ObservedObject var nav: NavigationEngine
 
     var body: some View {
-        let (dot, label): (Color, String) = {
+        let (dot, label): (Color, LocalizedStringKey) = {
             switch model.link {
             case .off: return (.gray, model.stopped ? "Stopped" : "Not connected")
             case .searching: return (Theme.yellow, "Looking for the bike…")
             case .connected: return (Theme.good, "Connected")
             }
         }()
-        VStack(spacing: 16) {
-            Image("Logo")
-                .resizable()
-                .frame(width: 92, height: 92)
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-                .shadow(color: Theme.accent.opacity(model.link == .connected ? 0.45 : 0.15), radius: 18)
-            HStack(spacing: 8) {
-                Circle().fill(dot).frame(width: 10, height: 10)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Circle().fill(dot).frame(width: 12, height: 12)
                     .symbolEffect(.pulse, isActive: model.link == .searching)
-                Text(label).font(.subheadline.bold())
+                Text(label).font(.headline)
+                Spacer()
+                if model.isActive {
+                    Button(role: .destructive) { model.stopEverything() } label: {
+                        Label("Stop everything", systemImage: "power").font(.caption.bold())
+                    }
+                    .buttonStyle(.bordered)
+                }
             }
-            .padding(.horizontal, 16).padding(.vertical, 9)
-            .background(Theme.background.opacity(0.6), in: Capsule())
-            .overlay(Capsule().stroke(dot.opacity(0.5), lineWidth: 1))
-            Text(hint).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(hint).font(.footnote).foregroundStyle(.secondary)
 
             Button {
                 if model.isRunning { model.disconnect() } else { model.connect() }
@@ -95,35 +95,148 @@ struct HeroCard: View {
                     .font(.headline)
                     .foregroundStyle(model.isRunning ? Color.white : Color.black)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
             }
             .buttonStyle(.borderedProminent)
             .tint(model.isRunning ? Color.red.opacity(0.75) : Theme.accent)
-
-            if model.isActive {
-                Button(role: .destructive) { model.stopEverything() } label: {
-                    Label("Stop everything", systemImage: "power").font(.subheadline.bold()).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
         }
         .padding(18)
         .frame(maxWidth: .infinity)
         .background(
-            LinearGradient(colors: [Theme.teal.opacity(0.28), Theme.surface, Theme.surface],
+            LinearGradient(colors: [Theme.teal.opacity(model.link == .connected ? 0.35 : 0.18), Theme.surface, Theme.surface],
                            startPoint: .topTrailing, endPoint: .bottomLeading),
             in: RoundedRectangle(cornerRadius: 24))
         .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.white.opacity(0.06), lineWidth: 1))
         .animation(.easeInOut, value: model.link)
     }
 
-    private var hint: String {
+    private var hint: LocalizedStringKey {
         switch model.link {
         case .off:
             return model.stopped ? "GPS and music are off. Tap Connect to start again."
                 : model.autoConnect ? "Auto-connect is on — switch the bike on." : "Switch the bike on, then tap Connect."
         case .searching: return "Bike on, pairing screen open, iPhone on the bike's Wi-Fi."
         case .connected: return "You can lock the iPhone — the dash keeps updating."
+        }
+    }
+}
+
+/// First-run checklist until the dash has connected once: scan, join Wi-Fi, connect.
+struct SetupCard: View {
+    @ObservedObject var model: BridgeModel
+    @State private var scannerOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Getting started", systemImage: "sparkles").font(.headline)
+            step(1, "Scan the QR on the bike's pairing screen", done: model.pairing != nil) {
+                Button("Scan QR") { scannerOpen = true }
+            }
+            step(2, "Join the bike's Wi-Fi (once)", done: model.pairing != nil && !model.wifiStatus.isEmpty) {
+                Button("Join Wi-Fi") { model.joinWiFi() }.disabled(model.pairing == nil)
+            }
+            if !model.wifiStatus.isEmpty {
+                Text(model.wifiStatus).font(.caption).foregroundStyle(.secondary).padding(.leading, 40)
+            }
+            step(3, "Connect to the dash", done: model.link == .connected) {
+                Button("Connect") { model.connect() }.disabled(model.isRunning)
+            }
+        }
+        .panel()
+        .sheet(isPresented: $scannerOpen) {
+            QRScannerView(onCode: { code in
+                model.qrInput = code
+                model.parseQRCode()
+                scannerOpen = false
+            }, onClose: { scannerOpen = false })
+        }
+    }
+
+    private func step<B: View>(_ n: Int, _ title: LocalizedStringKey, done: Bool,
+                               @ViewBuilder button: () -> B) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().fill(done ? Theme.good : Color.white.opacity(0.1)).frame(width: 28, height: 28)
+                if done { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.black) }
+                else { Text(verbatim: "\(n)").font(.caption.bold()) }
+            }
+            Text(title).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+            button().buttonStyle(.bordered).tint(Theme.accent)
+        }
+    }
+}
+
+/// One tap to ride home or to work; empty slots point to where to save them.
+struct QuickDestinations: View {
+    @ObservedObject var model: BridgeModel
+    @ObservedObject var nav: NavigationEngine
+    @Binding var tab: AppTab
+
+    var body: some View {
+        if !nav.isNavigating {
+            HStack(spacing: 10) {
+                button(.home, title: "Home", icon: "house.fill")
+                button(.work, title: "Work", icon: "briefcase.fill")
+            }
+        }
+    }
+
+    private func button(_ kind: SavedKind, title: LocalizedStringKey, icon: String) -> some View {
+        let saved = nav.savedPlace(kind)
+        return Button {
+            if let saved { model.navigate(to: saved.place) }
+            tab = .navigation
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.title3).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline.bold())
+                    if saved == nil {
+                        Text("Set in Navigation").font(.caption2).foregroundStyle(.secondary)
+                    } else {
+                        Text("Tap to go").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// What's happening right now: the next turn while navigating, and the song playing.
+struct NowCard: View {
+    @ObservedObject var nav: NavigationEngine
+    @ObservedObject var music: MusicService
+    @Binding var tab: AppTab
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if let live = nav.liveNav {
+                Button { tab = .navigation } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: live.maneuver.symbol).font(.system(size: 30, weight: .bold))
+                            .frame(width: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: DashRenderer.distanceText(live.distanceToTurn)).font(.title3.bold())
+                            Text(live.instruction).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Arrive").font(.caption2).foregroundStyle(.secondary)
+                            Text(verbatim: DashRenderer.etaFormatter.string(from: live.eta)).font(.headline.monospacedDigit())
+                        }
+                    }
+                    .padding(14)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.yellow.opacity(0.7), lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+            }
+            MiniPlayer(music: music)
         }
     }
 }
@@ -153,8 +266,8 @@ struct HomeRowLabel: View {
                 .frame(width: 44, height: 44)
                 .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(LocalizedStringKey(title)).font(.headline)
+                Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
             Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
@@ -255,13 +368,13 @@ struct TripStats: View {
             Divider().frame(height: 28)
             stat(DashRenderer.etaFormatter.string(from: nav.eta), "arrival")
             Divider().frame(height: 28)
-            stat(minutes >= 60 ? "\(minutes / 60) h \(minutes % 60)" : "\(minutes) min", "left")
+            stat(minutes >= 60 ? String(localized: "\(minutes / 60) h \(minutes % 60)") : String(localized: "\(minutes) min"), "left")
         }
         .padding(.vertical, 12)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func stat(_ value: String, _ label: String) -> some View {
+    private func stat(_ value: String, _ label: LocalizedStringKey) -> some View {
         VStack(spacing: 2) {
             Text(value).font(.headline.monospacedDigit())
             Text(label).font(.caption2).foregroundStyle(.secondary)
@@ -329,9 +442,9 @@ struct MediaTab: View {
                         .padding(.top, 8)
 
                     VStack(spacing: 4) {
-                        Text(music.title.isEmpty ? "Nothing playing" : music.title)
+                        Text(music.title.isEmpty ? String(localized: "Nothing playing") : music.title)
                             .font(.title3.bold()).multilineTextAlignment(.center)
-                        Text(music.title.isEmpty ? "Play Spotify or Apple Music" : music.artist)
+                        Text(music.title.isEmpty ? String(localized: "Play Spotify or Apple Music") : music.artist)
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
 
@@ -383,7 +496,10 @@ struct MediaTab: View {
                     }
 
                     VStack(spacing: 0) {
-                        if LyricsService.isAvailable {
+                        Toggle(isOn: $music.enabled) { Label("Music on the dash", systemImage: "music.note") }
+                            .padding(14)
+                        Divider().padding(.leading, 14)
+                        if LyricsService.isAvailable, music.enabled {
                             Toggle(isOn: $music.showLyrics) { Label("Lyrics on the dash", systemImage: "quote.bubble") }
                                 .padding(14)
                             Divider().padding(.leading, 14)
@@ -483,11 +599,11 @@ struct StatusView: View {
         }
     }
 
-    private func row(_ title: String, value: String) -> some View {
+    private func row(_ title: LocalizedStringKey, value: String) -> some View {
         HStack {
             Text(title)
             Spacer()
-            Text(value).foregroundStyle(.secondary)
+            Text(LocalizedStringKey(value)).foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
     }

@@ -1,0 +1,239 @@
+/* ScreenZT — Thai UI. Keys are the English text used in the code. */
+
+/* Tabs */
+"Home" = "หน้าหลัก";
+"Navigation" = "นำทาง";
+"Media" = "เพลง";
+"Settings" = "ตั้งค่า";
+"Done" = "เสร็จ";
+
+/* Home: status */
+"Stopped" = "หยุดทั้งหมดแล้ว";
+"Not connected" = "ยังไม่เชื่อมต่อ";
+"Looking for the bike…" = "กำลังหารถ…";
+"Connected" = "เชื่อมต่อแล้ว";
+"Disconnect" = "ตัดการเชื่อมต่อ";
+"Connect to dash" = "เชื่อมต่อจอรถ";
+"Stop everything" = "หยุดทั้งหมด";
+"GPS and music are off. Tap Connect to start again." = "ปิด GPS และเพลงแล้ว กดเชื่อมต่อเพื่อเริ่มใหม่";
+"Auto-connect is on — switch the bike on." = "เปิดเชื่อมต่ออัตโนมัติอยู่ แค่เปิดรถ";
+"Switch the bike on, then tap Connect." = "เปิดรถ แล้วกดเชื่อมต่อ";
+"Bike on, pairing screen open, iPhone on the bike's Wi-Fi." = "เปิดรถ เปิดหน้าจับคู่ และให้ iPhone ต่อ Wi-Fi ของรถ";
+"You can lock the iPhone — the dash keeps updating." = "ล็อกจอ iPhone ได้เลย จอรถยังอัปเดตต่อ";
+"Power saver on — %@. Fewer frames, 2D map." = "โหมดประหยัดพลังงานเปิดอยู่ (%@) ลดเฟรมและใช้แผนที่ 2D";
+"phone is hot" = "เครื่องร้อน";
+"battery low" = "แบตใกล้หมด";
+
+/* Home: getting started */
+"Getting started" = "เริ่มต้นใช้งาน";
+"Scan the QR on the bike's pairing screen" = "สแกน QR ที่หน้าจับคู่ของรถ";
+"Join the bike's Wi-Fi (once)" = "ต่อ Wi-Fi ของรถ (ครั้งเดียว)";
+"Connect to the dash" = "เชื่อมต่อจอรถ";
+"Scan QR" = "สแกน QR";
+"Join Wi-Fi" = "ต่อ Wi-Fi";
+"Connect" = "เชื่อมต่อ";
+
+/* Home: quick destinations, now, toggles */
+"Work" = "ที่ทำงาน";
+"Set in Navigation" = "ตั้งได้ในหน้านำทาง";
+"Tap to go" = "แตะเพื่อไป";
+"Arrive" = "ถึง";
+"Dash layout" = "เลย์เอาต์จอรถ";
+"Music" = "เพลง";
+"Lyrics" = "เนื้อเพลง";
+"Voice" = "เสียง";
+"3D map" = "แผนที่ 3D";
+"2D map" = "แผนที่ 2D";
+"Auto" = "อัตโนมัติ";
+"Status & logs" = "สถานะและล็อก";
+"Bike, phone and connection info" = "ข้อมูลรถ มือถือ และการเชื่อมต่อ";
+"Ride parked when changing settings. ScreenZT does not modify the motorcycle and is not a certified navigation or safety system." = "จอดรถก่อนเปลี่ยนการตั้งค่า ScreenZT ไม่ได้ดัดแปลงรถ และไม่ใช่ระบบนำทางหรือระบบความปลอดภัยที่ได้รับการรับรอง";
+
+/* Navigation tab */
+"remaining" = "ระยะที่เหลือ";
+"arrival" = "เวลาถึง";
+"left" = "เวลาที่เหลือ";
+"%lld h %lld" = "%lld ชม. %lld";
+"%lld min" = "%lld นาที";
+"%lld h %lld min" = "%lld ชม. %lld นาที";
+"Where to?" = "จะไปไหน?";
+"Pick on map" = "เลือกบนแผนที่";
+"Favorites" = "รายการโปรด";
+"Recent" = "ล่าสุด";
+"Remove" = "ลบ";
+"Remove %@" = "ลบ%@";
+"Not set" = "ยังไม่ได้ตั้ง";
+"Open any place and choose Save place → Set as %@" = "เปิดสถานที่ใดก็ได้ แล้วเลือก บันทึกสถานที่ → ตั้งเป็น%@";
+"Unnamed place" = "สถานที่ไม่มีชื่อ";
+"End" = "จบ";
+"Mute directions" = "ปิดเสียงนำทาง";
+"Unmute directions" = "เปิดเสียงนำทาง";
+"Downloading map for locked phone %lld/%lld" = "กำลังโหลดแผนที่สำหรับตอนล็อกจอ %lld/%lld";
+"Map ready — you can lock the phone" = "แผนที่พร้อม ล็อกจอได้เลย";
+"Searching…" = "กำลังค้นหา…";
+"Search failed: %@" = "ค้นหาไม่สำเร็จ: %@";
+"No results" = "ไม่พบผลลัพธ์";
+"Waiting for GPS…" = "กำลังรอ GPS…";
+"Routing…" = "กำลังหาเส้นทาง…";
+"No route: %@" = "หาเส้นทางไม่ได้: %@";
+"%@ · %lld min" = "%@ · %lld นาที";
+"Rerouting…" = "กำลังหาเส้นทางใหม่…";
+"Fuel" = "ปั๊มน้ำมัน";
+"7-Eleven" = "เซเว่น";
+"Café" = "คาเฟ่";
+"Food" = "ร้านอาหาร";
+"Parking" = "ที่จอดรถ";
+"Results for \"%@\"" = "ผลการค้นหา \"%@\"";
+"%@ nearby" = "%@ ใกล้ๆ";
+"Nothing found nearby" = "ไม่พบในบริเวณนี้";
+"Search failed — check the internet" = "ค้นหาไม่สำเร็จ ลองเช็กอินเทอร์เน็ต";
+"No map location in the copied text" = "ไม่พบตำแหน่งแผนที่ในข้อความที่คัดลอก";
+"Reading link…" = "กำลังอ่านลิงก์…";
+"Couldn't find a location in that link" = "หาตำแหน่งในลิงก์นี้ไม่เจอ";
+"Pinned location" = "ตำแหน่งที่ปักหมุด";
+
+/* Place preview and pin */
+"Destination" = "จุดหมาย";
+"Navigate on dash" = "นำทางบนจอรถ";
+"Save place" = "บันทึกสถานที่";
+"Set as Home" = "ตั้งเป็นบ้าน";
+"Set as Work" = "ตั้งเป็นที่ทำงาน";
+"Add to Favorites" = "เพิ่มในรายการโปรด";
+"Saved to %@" = "บันทึกเป็น%@แล้ว";
+"Call" = "โทร";
+"Website" = "เว็บไซต์";
+"Photos & info" = "รูปและข้อมูล";
+"Close" = "ปิด";
+"Pin" = "หมุด";
+"Tap the map to drop a pin" = "แตะแผนที่เพื่อปักหมุด";
+"Tap again to move the pin" = "แตะอีกครั้งเพื่อย้ายหมุด";
+"Finding address…" = "กำลังหาที่อยู่…";
+"Use this place" = "ใช้ตำแหน่งนี้";
+
+/* Media tab */
+"Nothing playing" = "ไม่มีเพลงเล่นอยู่";
+"Play Spotify or Apple Music" = "เปิดเพลงใน Spotify หรือ Apple Music";
+"Play music and it shows on the dash" = "เปิดเพลงแล้วจะขึ้นบนจอรถ";
+"No synced lyrics for this song" = "เพลงนี้ไม่มีเนื้อเพลง";
+"Music on the dash" = "เพลงบนจอรถ";
+"Lyrics on the dash" = "เนื้อเพลงบนจอรถ";
+"Source" = "แหล่งเพลง";
+"Link Spotify" = "เชื่อม Spotify";
+"Allow Apple Music" = "อนุญาต Apple Music";
+"Spotify linked — open Spotify to connect" = "เชื่อม Spotify แล้ว เปิดแอป Spotify เพื่อเชื่อมต่อ";
+
+/* Status */
+"Dash" = "จอรถ";
+"Phone" = "มือถือ";
+"Now" = "ตอนนี้";
+"Connection" = "การเชื่อมต่อ";
+"Auto-connect" = "เชื่อมต่ออัตโนมัติ";
+"On" = "เปิด";
+"Off" = "ปิด";
+"On (none for this song)" = "เปิด (เพลงนี้ไม่มี)";
+"Bike IP" = "IP ของรถ";
+"Automatic" = "อัตโนมัติ";
+"Layout" = "เลย์เอาต์";
+"Battery" = "แบตเตอรี่";
+"Temperature" = "อุณหภูมิ";
+"Music source" = "แหล่งเพลง";
+"Searching" = "กำลังค้นหา";
+"Status" = "สถานะ";
+"Logs" = "ล็อก";
+"Delete logs" = "ลบล็อก";
+"Delete all saved log files?" = "ลบไฟล์ล็อกทั้งหมด?";
+"normal" = "ปกติ";
+"warm" = "อุ่น";
+"HOT" = "ร้อน";
+"CRITICAL" = "ร้อนมาก";
+"unknown" = "ไม่ทราบ";
+
+/* Settings: main list */
+"Bike connection" = "การเชื่อมต่อรถ";
+"Pairing, Wi-Fi, auto-connect" = "จับคู่ Wi-Fi และเชื่อมต่ออัตโนมัติ";
+"Dash screen" = "หน้าจอรถ";
+"Layout, preview, fit to the dash" = "เลย์เอาต์ ดูตัวอย่าง ปรับให้พอดีจอ";
+"Voice, 2D / 3D map, motorways" = "เสียง แผนที่ 2D / 3D ทางด่วน";
+"Spotify, Apple Music, lyrics" = "Spotify, Apple Music, เนื้อเพลง";
+"Testing without riding" = "ทดสอบโดยไม่ต้องขี่";
+"Simulated ride, locked-phone map" = "จำลองการขี่ แผนที่ตอนล็อกจอ";
+"About" = "เกี่ยวกับ";
+"Version, acknowledgments" = "เวอร์ชันและเครดิต";
+
+/* Settings: bike connection */
+"Keep iPhone screen on" = "ไม่ให้จอ iPhone ดับ";
+"Auto-connect starts on launch and keeps retrying, so the dash comes back when you switch the bike on. Leaving the screen off saves battery and keeps the phone cooler." = "เชื่อมต่ออัตโนมัติจะเริ่มเมื่อเปิดแอปและลองซ้ำเรื่อยๆ พอเปิดรถจอก็กลับมาเอง การปล่อยให้จอมือถือดับช่วยประหยัดแบตและไม่ร้อน";
+"Scan bike QR" = "สแกน QR ของรถ";
+"…or paste the QR link" = "…หรือวางลิงก์ QR";
+"Read pasted QR" = "อ่าน QR ที่วาง";
+"Bike Wi-Fi" = "Wi-Fi ของรถ";
+"phone hotspot" = "ฮอตสปอตมือถือ";
+"Connect to bike Wi-Fi" = "ต่อ Wi-Fi ของรถ";
+"Copy Wi-Fi password" = "คัดลอกรหัส Wi-Fi";
+"Pairing (first time only)" = "จับคู่ (ครั้งแรกเท่านั้น)";
+"With a free Apple ID iOS won't let apps join Wi-Fi themselves, so the button copies the password and opens Wi-Fi settings. Join once — iOS remembers the bike and reconnects on its own." = "Apple ID แบบฟรีไม่ให้แอปต่อ Wi-Fi เอง ปุ่มนี้จะคัดลอกรหัสแล้วเปิดหน้าตั้งค่า Wi-Fi ให้ ต่อครั้งเดียว iOS จะจำรถและต่อให้เองครั้งต่อไป";
+"Bike IP (blank = find automatically)" = "IP ของรถ (เว้นว่าง = หาอัตโนมัติ)";
+"Advanced" = "ขั้นสูง";
+"Only needed if the bike isn't found automatically." = "ใช้เฉพาะตอนที่แอปหารถเองไม่เจอ";
+"QR not recognized (needs an EasyConn/Carbit pairing QR)" = "อ่าน QR ไม่ได้ (ต้องเป็น QR จับคู่ของ EasyConn/Carbit)";
+"QR read · model %@" = "อ่าน QR แล้ว · รุ่น %@";
+"Scan or paste the QR first" = "สแกนหรือวาง QR ก่อน";
+"This QR asks the bike to join a phone hotspot — not supported yet" = "QR นี้ให้รถต่อฮอตสปอตมือถือ ยังไม่รองรับ";
+"Wi-Fi Direct-only QR is not supported on iPhone" = "QR แบบ Wi-Fi Direct ใช้กับ iPhone ไม่ได้";
+"Waiting for iOS permission…" = "กำลังรอ iOS อนุญาต…";
+"Joined — iOS will reconnect to it automatically" = "ต่อแล้ว iOS จะต่อให้เองครั้งต่อไป";
+"Password copied. In Wi-Fi, tap \"%@\", paste, then come back — only needed once." = "คัดลอกรหัสแล้ว ในหน้า Wi-Fi แตะ \"%@\" วางรหัส แล้วกลับมาที่แอป ทำแค่ครั้งเดียว";
+"Point your iPhone camera at the bike pairing QR · tap to focus" = "ส่องกล้องไปที่ QR จับคู่บนจอรถ · แตะเพื่อโฟกัส";
+"Camera permission denied — paste QR instead" = "ไม่ได้อนุญาตกล้อง วาง QR แทนได้";
+
+/* Settings: dash screen */
+"Preview dash on this phone" = "ดูตัวอย่างจอรถบนมือถือ";
+"Changes show on the dash right away. Eco is the lightest on the phone's battery." = "เปลี่ยนแล้วจอรถเปลี่ยนตามทันที เลย์เอาต์ Eco ประหยัดแบตมือถือที่สุด";
+"Fit picture to dash" = "ปรับภาพให้พอดีจอรถ";
+"Turn on the yellow frame, then move and resize until the dashed line sits just above the dash's rpm/fuel bar." = "เปิดกรอบสีเหลือง แล้วเลื่อนและปรับขนาดจนเส้นประอยู่เหนือแถบรอบเครื่อง/น้ำมันของรถพอดี";
+"Show yellow frame on the dash" = "แสดงกรอบสีเหลืองบนจอรถ";
+"Reset" = "รีเซ็ต";
+"Clear" = "ล้าง";
+"Dash preview" = "ตัวอย่างจอรถ";
+"This is exactly what the dash shows. The bottom strip is covered by the dash's own rpm/fuel bar. Start navigation or play music to see them here." = "นี่คือภาพเดียวกับบนจอรถ แถบล่างสุดจะถูกแถบรอบเครื่อง/น้ำมันของรถบัง เริ่มนำทางหรือเปิดเพลงเพื่อดูตัวอย่าง";
+"Classic" = "คลาสสิก";
+"Dashboard" = "แดชบอร์ด";
+"Balanced" = "ครึ่งครึ่ง";
+"Mirrored" = "สลับข้าง";
+"Map" = "แผนที่";
+"Eco" = "ประหยัด";
+
+/* Settings: navigation */
+"Voice guidance" = "เสียงนำทาง";
+"Spoken directions" = "พูดบอกทาง";
+"Lower music while speaking" = "ลดเสียงเพลงตอนพูด";
+"Best available" = "ดีที่สุดที่มี";
+" (premium)" = " (พรีเมียม)";
+" (enhanced)" = " (คุณภาพสูง)";
+"Test voice" = "ทดลองเสียง";
+"Plays through the phone or a Bluetooth helmet intercom, also with the phone locked. Better voices: iPhone Settings → Accessibility → Spoken Content → Voices → Thai." = "เสียงออกทางมือถือหรือ intercom ในหมวกผ่าน Bluetooth ใช้ได้ตอนล็อกจอด้วย โหลดเสียงที่ดีกว่าได้ที่ ตั้งค่า iPhone → การช่วยการเข้าถึง → เนื้อหาที่พูด → เสียง → ไทย";
+"Map and route" = "แผนที่และเส้นทาง";
+"Map view" = "มุมมองแผนที่";
+"3D (tilted)" = "3D (เอียง)";
+"2D, direction up" = "2D หันตามทิศที่ขับ";
+"2D, north up" = "2D ทิศเหนืออยู่บน";
+"Avoid motorways and tolls" = "เลี่ยงทางด่วนและทางเก็บเงิน";
+"2D glides smoothly with every movement. 3D tilts the camera forward like a car navigator but updates in steps, and turns 2D while the phone is locked. Motorcycles under 400 cc may not use motorways or expressways in Thailand." = "2D เลื่อนลื่นตามทุกการเคลื่อนไหว 3D เอียงมุมกล้องเหมือนแอปนำทางในรถยนต์ แต่ขยับเป็นจังหวะ และจะเป็น 2D ตอนล็อกจอ รถจักรยานยนต์ต่ำกว่า 400 ซีซี ห้ามขึ้นทางด่วนและมอเตอร์เวย์ในไทย";
+
+/* Settings: music */
+"Show lyrics on the dash" = "แสดงเนื้อเพลงบนจอรถ";
+"Re-link Spotify" = "เชื่อม Spotify ใหม่";
+"Unlink Spotify" = "ยกเลิกการเชื่อม Spotify";
+"Linked — open Spotify" = "เชื่อมแล้ว เปิดแอป Spotify";
+"Turn music off for rides without it: no Spotify link, no lyrics downloads, nothing on the dash. Shows Spotify (once linked) or Apple Music. YouTube and other apps don't share what's playing on iOS. Lyrics come from lrclib.net and aren't available for every song — glance, don't read, while riding." = "ปิดเพลงได้ถ้าไม่ฟัง แอปจะไม่เชื่อม Spotify ไม่โหลดเนื้อเพลง และไม่แสดงเพลงบนจอรถ รองรับ Spotify (หลังเชื่อม) และ Apple Music ส่วน YouTube และแอปอื่นไม่ส่งข้อมูลเพลงให้บน iOS เนื้อเพลงมาจาก lrclib.net ไม่ได้มีทุกเพลง ขณะขี่ให้เหลือบดูพอ อย่าอ่าน";
+
+/* Settings: testing */
+"Simulated ride (40 km/h)" = "จำลองการขี่ (40 กม./ชม.)";
+"Map like locked phone" = "แผนที่แบบตอนล็อกจอ";
+"Pick a destination, then turn on the simulated ride: the app drives the route at 40 km/h with fake GPS. \"Map like locked phone\" draws the dash map from the cached tiles with the screen on, so you can see it in the preview." = "เลือกจุดหมายก่อน แล้วเปิดจำลองการขี่ แอปจะวิ่งตามเส้นทางด้วย GPS ปลอมที่ 40 กม./ชม. ส่วน \"แผนที่แบบตอนล็อกจอ\" จะวาดแผนที่จากภาพที่เก็บไว้ทั้งที่จอเปิด เพื่อดูในหน้าตัวอย่างได้";
+
+/* Settings: about */
+"Version" = "เวอร์ชัน";
+"Logs: Files app → On My iPhone → ScreenZT → Logs" = "ล็อก: แอปไฟล์ → ใน iPhone ของฉัน → ScreenZT → Logs";
+"Acknowledgments" = "เครดิต";
+"© 2026 nithisak. Not affiliated with Zontes, CFMoto, Carbit, Apple or Spotify." = "© 2026 nithisak ไม่มีส่วนเกี่ยวข้องกับ Zontes, CFMoto, Carbit, Apple หรือ Spotify";

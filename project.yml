@@ -2,6 +2,7 @@ name: RideScreenIOS
 options:
   minimumXcodeGenVersion: 2.39.0
   bundleIdPrefix: dev.ridescreen.poc
+  developmentLanguage: en
   deploymentTarget:
     iOS: '17.0'
 packages:
@@ -34,6 +35,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: ScreenZT
+        # English is the source; App/th.lproj has the Thai UI.
+        CFBundleLocalizations: [en, th]
         CFBundleShortVersionString: '1.0.0'
         CFBundleVersion: '2'
         UIFileSharingEnabled: true

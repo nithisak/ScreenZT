@@ -63,14 +63,14 @@ enum DashPreset: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .classic: return "Classic"
-        case .dashboard: return "Dashboard"
-        case .balanced: return "Balanced"
-        case .mirrored: return "Mirrored"
-        case .mapOnly: return "Map"
-        case .musicOnly: return "Music"
-        case .lyrics: return "Lyrics"
-        case .eco: return "Eco"
+        case .classic: return String(localized: "Classic")
+        case .dashboard: return String(localized: "Dashboard")
+        case .balanced: return String(localized: "Balanced")
+        case .mirrored: return String(localized: "Mirrored")
+        case .mapOnly: return String(localized: "Map")
+        case .musicOnly: return String(localized: "Music")
+        case .lyrics: return String(localized: "Lyrics")
+        case .eco: return String(localized: "Eco")
         }
     }
     var icon: String {
