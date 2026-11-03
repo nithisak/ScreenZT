@@ -62,7 +62,7 @@ private extension BigUInt {
             number >>= 8
         }
         bytes.reverse()
-        return [UInt8](repeating: 0, count: max(0, width - bytes.count)) + bytes
+        return [UInt8](repeating: 0, count: Swift.max(0, width - bytes.count)) + bytes
     }
 }
 
