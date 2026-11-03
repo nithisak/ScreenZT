@@ -50,9 +50,22 @@ final class MusicService: ObservableObject {
         lyrics.onUpdate = { [weak self] in self?.refresh() }
         lyrics.onLog = { [weak self] text in self?.onLog?(text) }
         if access == .authorized { observeAppleMusic() }
-        // Notifications can be coalesced while backgrounded; poll as well.
+        resume()
+    }
+
+    /// Notifications can be coalesced while backgrounded; poll as well.
+    func resume() {
+        guard timer == nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
+        spotify.resume()
         DispatchQueue.main.async { [weak self] in self?.refresh() }
+    }
+
+    /// "Stop everything": no polling, no Spotify link, nothing on the dash.
+    func suspend() {
+        timer?.invalidate(); timer = nil
+        spotify.suspend()
+        state.update { $0.music = nil }
     }
 
     func requestAccess() {

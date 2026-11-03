@@ -32,8 +32,18 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
 
     override init() {
         super.init()
-        // Connecting only works while the Spotify app is running, so keep trying quietly.
+        resume()
+    }
+
+    /// Connecting only works while the Spotify app is running, so keep trying quietly.
+    func resume() {
+        guard retry == nil else { return }
         retry = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.connectIfPossible() }
+    }
+
+    func suspend() {
+        retry?.invalidate(); retry = nil
+        if remote.isConnected { remote.disconnect() }
     }
 
     func link() {

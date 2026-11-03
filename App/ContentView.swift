@@ -34,7 +34,11 @@ final class BridgeModel: ObservableObject {
     @Published var wifiStatus = ""
     @Published private(set) var isRunning = false
     @Published private(set) var linked = false
+    /// Set by "Stop everything": auto-connect and background location stay off until Connect.
+    @Published private(set) var stopped = false
     var link: Link { !isRunning ? .off : linked ? .connected : .searching }
+    /// Anything that keeps the app busy (and awake in the background).
+    var isActive: Bool { isRunning || nav.isNavigating || (autoConnect && !stopped) }
 
     let dash: DashState
     let nav: NavigationEngine
@@ -85,8 +89,18 @@ final class BridgeModel: ObservableObject {
 
     /// Location keeps the app alive in the background, so run it only while something needs it.
     private func updateKeeper() {
-        if isRunning || autoConnect || nav.isNavigating { keeper.start() } else { keeper.stop() }
+        if isRunning || nav.isNavigating || (autoConnect && !stopped) { keeper.start() } else { keeper.stop() }
         keeper.setPrecise(nav.isNavigating)
+    }
+
+    /// Ends the dash link, navigation, GPS and music polling so iOS can suspend the app.
+    func stopEverything() {
+        stopped = true
+        disconnect()
+        nav.stop()
+        music.suspend()
+        updateKeeper()
+        note("Stopped everything — app can sleep in the background", "app")
     }
     private func updateIdleTimer() {
         UIApplication.shared.isIdleTimerDisabled = isRunning && keepScreenOn
@@ -152,6 +166,7 @@ final class BridgeModel: ObservableObject {
 
     func connect() {
         guard !isRunning else { return }
+        if stopped { stopped = false; music.resume() }
         isRunning = true
         updateKeeper()
         updateIdleTimer()
@@ -198,7 +213,7 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    StatusCard(model: model)
+                    StatusCard(model: model, nav: model.nav)
                     QuickToggles(model: model, nav: model.nav, music: model.music)
                     NavigationPanel(nav: model.nav,
                                     onNavigate: { model.navigate(to: $0) },
@@ -234,7 +249,7 @@ struct ContentView: View {
         .tint(Theme.accent)
         .onChange(of: scenePhase) { _, phase in
             model.note("App phase: \(phase)", "app")
-            if phase == .active { model.music.spotify.connectIfPossible() }
+            if phase == .active, !model.stopped { model.music.spotify.connectIfPossible() }
         }
         .onOpenURL { url in model.music.spotify.handle(url) }
     }
@@ -249,13 +264,17 @@ enum Theme {
 
 struct StatusCard: View {
     @ObservedObject var model: BridgeModel
+    /// Observed so "Stop everything" appears while navigating even when not connected.
+    @ObservedObject var nav: NavigationEngine
 
     var body: some View {
         let (icon, color, title, detail): (String, Color, String, String) = {
             switch model.link {
             case .off:
-                return ("bolt.horizontal.circle", .secondary, "Not connected",
-                        model.autoConnect ? "Auto-connect is on" : "Tap Connect when the bike is on")
+                return (model.stopped ? "power.circle" : "bolt.horizontal.circle", .secondary,
+                        model.stopped ? "Everything stopped" : "Not connected",
+                        model.stopped ? "GPS and music are off — tap Connect to start again"
+                            : model.autoConnect ? "Auto-connect is on" : "Tap Connect when the bike is on")
             case .searching:
                 return ("antenna.radiowaves.left.and.right", Theme.accent, "Looking for the bike…",
                         "Bike on, pairing screen open, iPhone on the bike's Wi-Fi")
@@ -290,6 +309,15 @@ struct StatusCard: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(model.isRunning ? Color.red.opacity(0.8) : Theme.accent)
+
+            if model.isActive {
+                Button(role: .destructive) { model.stopEverything() } label: {
+                    Label("Stop everything", systemImage: "power")
+                        .font(.subheadline.bold())
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
