@@ -56,6 +56,9 @@ struct SettingsView: View {
             Section {
                 LayoutPresetGrid(selection: $model.layout.preset)
                     .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+                NavigationLink { DashPreviewView(model: model) } label: {
+                    Label("Preview dash on this phone", systemImage: "rectangle.on.rectangle")
+                }
             } header: {
                 Text("Dash layout")
             } footer: {
@@ -106,13 +109,42 @@ struct SettingsView: View {
     }
 }
 
+/// The dash picture rendered live on the phone — handy without the bike, and as the demo for
+/// App Review. Uses the same renderer and state as the stream.
+struct DashPreviewView: View {
+    @ObservedObject var model: BridgeModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    if let image = DashRenderer.previewImage(model.dash.snapshot) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.1)))
+                    }
+                }
+                LayoutPresetGrid(selection: $model.layout.preset)
+                Text("This is exactly what the dash shows. The bottom strip is covered by the dash's own rpm/fuel bar. Start navigation or play music to see them here.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(16)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle("Dash preview")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 /// Layout presets as tappable thumbnails of the dash.
 struct LayoutPresetGrid: View {
     @Binding var selection: DashPreset
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            ForEach(DashPreset.allCases) { preset in
+            ForEach(DashPreset.available) { preset in
                 Button { selection = preset } label: {
                     VStack(spacing: 6) {
                         LayoutThumbnail(preset: preset)
@@ -185,7 +217,9 @@ private struct MusicSettings: View {
 
     var body: some View {
         Section {
-            Toggle("Show lyrics on the dash", isOn: $music.showLyrics)
+            if LyricsService.isAvailable {
+                Toggle("Show lyrics on the dash", isOn: $music.showLyrics)
+            }
             if music.spotifyLinked {
                 LabeledContent("Spotify", value: music.spotifyConnected ? "Connected" : "Linked — open Spotify")
                 Button("Re-link Spotify") { music.spotify.link() }

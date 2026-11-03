@@ -37,6 +37,8 @@ targets:
         CFBundleShortVersionString: '1.0.0'
         CFBundleVersion: '2'
         UIFileSharingEnabled: true
+        # Encryption is only HTTPS and the dash's authentication handshake (exempt).
+        ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: dev.ridescreen.poc.ios.spotify
             CFBundleURLSchemes:

@@ -155,13 +155,16 @@ final class BridgeModel: ObservableObject {
         if !pairing.password.isEmpty { UIPasteboard.general.string = pairing.password }
         wifiStatus = "Password copied. In Wi-Fi, tap \"\(pairing.ssid)\", paste, then come back — "
             + "only needed once."
+        let settings = URL(string: UIApplication.openSettingsURLString)
+        #if APPSTORE
+        // App Store builds get the Hotspot entitlement, so this path is rare; avoid private URLs.
+        if let settings { UIApplication.shared.open(settings) }
+        #else
         // Private deep link to the Wi-Fi page; falls back to the Settings app if iOS rejects it.
-        let wifi = URL(string: "App-Prefs:WIFI")!
-        UIApplication.shared.open(wifi) { opened in
-            if !opened, let settings = URL(string: UIApplication.openSettingsURLString) {
-                UIApplication.shared.open(settings)
-            }
+        UIApplication.shared.open(URL(string: "App-Prefs:WIFI")!) { opened in
+            if !opened, let settings { UIApplication.shared.open(settings) }
         }
+        #endif
     }
 
     func connect() {
@@ -261,7 +264,7 @@ struct QuickToggles: View {
             // Pick a layout from a menu rather than cycling through all of them.
             Menu {
                 Picker("Dash layout", selection: $model.layout.preset) {
-                    ForEach(DashPreset.allCases) { preset in
+                    ForEach(DashPreset.available) { preset in
                         Label(preset.label, systemImage: preset.icon).tag(preset)
                     }
                 }
@@ -269,7 +272,9 @@ struct QuickToggles: View {
                 chipLabel(model.layout.preset.label, icon: model.layout.preset.icon, on: true)
             }
             .buttonStyle(.plain)
-            chip("Lyrics", icon: "quote.bubble.fill", on: music.showLyrics) { music.showLyrics.toggle() }
+            if LyricsService.isAvailable {
+                chip("Lyrics", icon: "quote.bubble.fill", on: music.showLyrics) { music.showLyrics.toggle() }
+            }
             chip(nav.mapMode == .tilted3D ? "3D map" : "2D map", icon: "map.fill", on: nav.mapMode == .tilted3D) {
                 nav.mapMode = nav.mapMode == .tilted3D ? .headingUp : .tilted3D
             }

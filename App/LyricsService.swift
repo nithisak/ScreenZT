@@ -10,6 +10,13 @@ struct LyricLine {
 /// Only the song title, artist and duration are sent. Many songs — especially Thai or
 /// less popular ones — have no synced lyrics; then nothing is shown.
 final class LyricsService {
+    /// App Store builds (`-D APPSTORE`) leave lyrics out until a licensed provider is used.
+    #if APPSTORE
+    static let isAvailable = false
+    #else
+    static let isAvailable = true
+    #endif
+
     var onUpdate: (() -> Void)?
     var onLog: ((String) -> Void)?
     private var cache: [String: [LyricLine]] = [:]

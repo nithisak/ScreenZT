@@ -55,6 +55,9 @@ enum DashViewMode: String, Codable {
 /// Ready-made dash layouts; each one is tuned so text and badges never collide.
 enum DashPreset: String, CaseIterable, Identifiable {
     case classic, dashboard, balanced, mirrored, mapOnly, musicOnly, lyrics
+
+    /// Presets offered in the UI (no lyrics screen in App Store builds).
+    static var available: [DashPreset] { LyricsService.isAvailable ? allCases : allCases.filter { $0 != .lyrics } }
     var id: String { rawValue }
     var label: String {
         switch self {

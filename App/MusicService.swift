@@ -4,12 +4,11 @@ import UIKit
 
 /// Now-playing info for the dash, from the first source that has a song:
 /// 1. Spotify (App Remote SDK) once linked.
-/// 2. System-wide now playing via the private MediaRemote framework — blocked for
-///    third-party apps on recent iOS, kept because it fails quietly.
-/// 3. The system music player (Apple Music / local library).
-/// Synced lyrics are looked up on LRCLIB when enabled.
+/// 2. The system music player (Apple Music / local library).
+/// Other apps (YouTube, …) can't be read with public APIs. Synced lyrics come from LRCLIB
+/// when enabled (compiled out of App Store builds, see LyricsService.isAvailable).
 final class MusicService: ObservableObject {
-    enum Source: String { case none = "—", spotify = "Spotify", system = "All apps", appleMusic = "Apple Music" }
+    enum Source: String { case none = "—", spotify = "Spotify", appleMusic = "Apple Music" }
 
     @Published private(set) var title = ""
     @Published private(set) var artist = ""
@@ -37,17 +36,8 @@ final class MusicService: ObservableObject {
     private let state: DashState
     private var timer: Timer?
     private var observing = false
-    private var reportedSystem = false
     private var artworkKey = ""
     private var artwork: CGImage?
-
-    private typealias GetInfo = @convention(c) (DispatchQueue, @escaping @convention(block) (CFDictionary?) -> Void) -> Void
-    private typealias SendCommand = @convention(c) (Int32, CFDictionary?) -> Bool
-    private static let mediaRemote = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW)
-    private static let getInfo: GetInfo? = mediaRemote.flatMap { dlsym($0, "MRMediaRemoteGetNowPlayingInfo") }
-        .map { unsafeBitCast($0, to: GetInfo.self) }
-    private static let sendCommand: SendCommand? = mediaRemote.flatMap { dlsym($0, "MRMediaRemoteSendCommand") }
-        .map { unsafeBitCast($0, to: SendCommand.self) }
 
     init(state: DashState) {
         self.state = state
@@ -83,29 +73,16 @@ final class MusicService: ObservableObject {
         }
     }
 
-    // MediaRemote command ids: 2 toggle play/pause, 4 next, 5 previous.
     func playPause() {
-        switch source {
-        case .spotify: spotify.playPause()
-        case .system: _ = Self.sendCommand?(2, nil)
-        default: if isPlaying { player.pause() } else { player.play() }
-        }
+        if source == .spotify { spotify.playPause() } else if isPlaying { player.pause() } else { player.play() }
         refreshSoon()
     }
     func next() {
-        switch source {
-        case .spotify: spotify.next()
-        case .system: _ = Self.sendCommand?(4, nil)
-        default: player.skipToNextItem()
-        }
+        if source == .spotify { spotify.next() } else { player.skipToNextItem() }
         refreshSoon()
     }
     func previous() {
-        switch source {
-        case .spotify: spotify.previous()
-        case .system: _ = Self.sendCommand?(5, nil)
-        default: player.skipToPreviousItem()
-        }
+        if source == .spotify { spotify.previous() } else { player.skipToPreviousItem() }
         refreshSoon()
     }
 
@@ -149,32 +126,7 @@ final class MusicService: ObservableObject {
                     position: Double(s.playbackPosition) / 1000, at: spotify.stateAt)
             return
         }
-        guard let getInfo = Self.getInfo else {
-            if !reportedSystem { reportedSystem = true; onLog?("MediaRemote unavailable — Apple Music only") }
-            refreshAppleMusic()
-            return
-        }
-        getInfo(DispatchQueue.main) { [weak self] info in self?.apply(system: info as? [String: Any]) }
-    }
-
-    private func apply(system info: [String: Any]?) {
-        let title = info?["kMRMediaRemoteNowPlayingInfoTitle"] as? String ?? ""
-        guard !title.isEmpty, let info else {
-            refreshAppleMusic()
-            return
-        }
-        if !reportedSystem { reportedSystem = true; onLog?("Now playing from all apps (MediaRemote) works") }
-        let artist = info["kMRMediaRemoteNowPlayingInfoArtist"] as? String ?? ""
-        let rate = info["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double ?? 0
-        let key = "system|\(title)|\(artist)"
-        if key != artworkKey {
-            artworkKey = key
-            artwork = (info["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data).flatMap { UIImage(data: $0)?.cgImage }
-        }
-        publish(.system, title: title, artist: artist, artwork: artwork, playing: rate > 0,
-                duration: info["kMRMediaRemoteNowPlayingInfoDuration"] as? Double ?? 0,
-                position: info["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? Double ?? 0,
-                at: info["kMRMediaRemoteNowPlayingInfoTimestamp"] as? Date ?? Date())
+        refreshAppleMusic()
     }
 
     private func refreshAppleMusic() {
@@ -204,7 +156,7 @@ final class MusicService: ObservableObject {
         if artist != self.artist { self.artist = artist }
         if playing != isPlaying { isPlaying = playing }
         if artwork !== artworkImage?.cgImage { artworkImage = artwork.map { UIImage(cgImage: $0) } }
-        let lines = showLyrics && !title.isEmpty ? lyrics.lines(title: title, artist: artist, duration: duration) : nil
+        let lines = LyricsService.isAvailable && showLyrics && !title.isEmpty ? lyrics.lines(title: title, artist: artist, duration: duration) : nil
         if (lines != nil) != hasLyrics { hasLyrics = lines != nil }
         if (lines?.count ?? 0) != lyricLines.count || lines?.first?.text != lyricLines.first?.text {
             lyricLines = lines ?? []

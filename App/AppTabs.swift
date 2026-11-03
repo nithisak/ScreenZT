@@ -376,9 +376,11 @@ struct MediaTab: View {
                     }
 
                     VStack(spacing: 0) {
-                        Toggle(isOn: $music.showLyrics) { Label("Lyrics on the dash", systemImage: "quote.bubble") }
-                            .padding(14)
-                        Divider().padding(.leading, 14)
+                        if LyricsService.isAvailable {
+                            Toggle(isOn: $music.showLyrics) { Label("Lyrics on the dash", systemImage: "quote.bubble") }
+                                .padding(14)
+                            Divider().padding(.leading, 14)
+                        }
                         HStack {
                             Label("Source", systemImage: "music.quarternote.3")
                             Spacer()

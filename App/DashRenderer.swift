@@ -30,6 +30,18 @@ enum DashRenderer {
         let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEdMMM"); return f
     }()
 
+    /// Renders the dash exactly as streamed, for the on-phone preview / review demo.
+    static func previewImage(_ s: DashSnapshot) -> UIImage? {
+        let w = Int(s.frameSize.width), h = Int(s.frameSize.height)
+        guard w > 0, h > 0,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue |
+                                      CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }
+        draw(s, in: ctx, width: w, height: h)
+        return ctx.makeImage().map { UIImage(cgImage: $0) }
+    }
+
     /// Shared with NavigationEngine so map snapshots match the drawn map card.
     static func rects(frame: CGSize, layout: DashLayout) -> Rects {
         let w = frame.width * layout.scale, h = frame.height * layout.scale
@@ -608,7 +620,11 @@ enum DashRenderer {
     private static var blurResult: CGImage?
     private static let blurContext = CIContext(options: [.useSoftwareRenderer: true])
 
+    // The encoder queue and the phone's dash preview both render, so guard the cache.
+    private static let blurLock = NSLock()
+
     private static func blurredArtwork(_ image: CGImage) -> CGImage? {
+        blurLock.lock(); defer { blurLock.unlock() }
         if image === blurSource { return blurResult }
         blurSource = image
         let source = CIImage(cgImage: image)
