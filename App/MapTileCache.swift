@@ -50,6 +50,7 @@ final class MapTileCache {
     private var inFlight = 0
     private var fetched = 0
     private var reportedFailure = false
+    private var reportedOffset = false
 
     init() {
         dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -111,6 +112,16 @@ final class MapTileCache {
         let corners = (MKMapPoint(x: Double(key.x) * t, y: Double(key.y) * t).coordinate,
                        MKMapPoint(x: Double(key.x + 1) * t, y: Double(key.y + 1) * t).coordinate)
         MKMapSnapshotter(options: options).start(with: .global(qos: .utility)) { [weak self] snapshot, error in
+            // Where the tile really landed in the snapshot vs. where the margin maths put it,
+            // logged once so a misplaced cut shows up in the log instead of on the dash.
+            if let snapshot, let self, !self.reportedOffset {
+                let a = snapshot.point(for: corners.0), b = snapshot.point(for: corners.1)
+                let off = max(abs(a.x - CGFloat(margin)), abs(a.y - CGFloat(margin)),
+                              abs(b.x - CGFloat(margin + Self.tilePixels)), abs(b.y - CGFloat(margin + Self.tilePixels)))
+                self.reportedOffset = true
+                let text = "Map tile check: corners \(Int(a.x)),\(Int(a.y)) – \(Int(b.x)),\(Int(b.y)) (expected \(margin) – \(margin + Self.tilePixels), off by \(Int(off.rounded())) px)"
+                DispatchQueue.main.async { self.onLog?(text) }
+            }
             let ok = snapshot.flatMap { Self.tileImage(from: $0, nw: corners.0, se: corners.1) }
                 .flatMap { $0.jpegData(compressionQuality: 0.75) }
                 .map { (try? $0.write(to: url)) != nil } ?? false
