@@ -1,25 +1,59 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+import MapKit
 import PXCWire
 
 final class BridgeModel: ObservableObject {
     @Published var qrInput = ""
-    @Published var manualHost = ""
+    @Published var manualHost = UserDefaults.standard.string(forKey: "manualHost") ?? "" {
+        didSet { UserDefaults.standard.set(manualHost, forKey: "manualHost") }
+    }
+    @Published var autoConnect = UserDefaults.standard.bool(forKey: "autoConnect") {
+        didSet { UserDefaults.standard.set(autoConnect, forKey: "autoConnect"); updateKeeper() }
+    }
+    @Published var layout = DashLayout.load() {
+        didSet { layout.save(); let value = layout; dash.update { $0.layout = value } }
+    }
+    @Published var showFitGuide = false {
+        didSet { let value = showFitGuide; dash.update { $0.showFitGuide = value } }
+    }
     @Published var pairing: BikePairing?
     @Published var logLines: [String] = []
     @Published var status = "Not connected"
     @Published var wifiStatus = "Not joined"
+    @Published private(set) var isRunning = false
+    let dash: DashState
+    let nav: NavigationEngine
+    let music: MusicService
     private let bridge = CarbitBridge()
     private let keeper = BackgroundKeeper()
 
     init() {
+        let state = DashState()
+        dash = state
+        nav = NavigationEngine(state: state)
+        music = MusicService(state: state)
+        bridge.dashState = state
         bridge.event = { [weak self] text in
             DispatchQueue.main.async { [weak self] in self?.note(text) }
         }
         keeper.onLog = { [weak self] text in
             DispatchQueue.main.async { [weak self] in self?.note(text) }
         }
+        keeper.onLocation = { [weak self] location in self?.nav.update(location) }
+        nav.onLog = { [weak self] text in self?.note(text) }
+        if autoConnect {
+            DispatchQueue.main.async { [weak self] in self?.connect() }
+        }
     }
+
+    /// Location keeps the app alive in the background, so run it only while something needs it.
+    private func updateKeeper() {
+        if isRunning || autoConnect || nav.isNavigating { keeper.start() } else { keeper.stop() }
+    }
+
+    func navigate(to item: MKMapItem) { nav.navigate(to: item); updateKeeper() }
+    func stopNavigation() { nav.stop(); updateKeeper() }
 
     func note(_ text: String) {
         let clock = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
@@ -60,13 +94,15 @@ final class BridgeModel: ObservableObject {
         }
     }
     func connect() {
-        keeper.start()
+        isRunning = true
+        updateKeeper()
         UIApplication.shared.isIdleTimerDisabled = true
         bridge.start(manualBikeIP: manualHost)
     }
     func disconnect() {
+        isRunning = false
         bridge.stop()
-        keeper.stop()
+        updateKeeper()
         UIApplication.shared.isIdleTimerDisabled = false
     }
 }
@@ -121,21 +157,31 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 9) {
                         Label("3 · Connect EasyConn", systemImage: "point.3.connected.trianglepath.dotted")
                             .font(.headline)
+                        Toggle("Auto-connect (start on launch, keep retrying)", isOn: $model.autoConnect)
+                            .font(.subheadline)
                         TextField("Bike IP (optional — leave blank for Bonjour)", text: $model.manualHost)
                             .keyboardType(.numbersAndPunctuation)
                             .textFieldStyle(.roundedBorder)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         HStack {
-                            Button("Start PXC + video test") { model.connect() }
+                            Button(model.isRunning ? "Running…" : "Connect dash") { model.connect() }
                                 .buttonStyle(.borderedProminent)
+                                .disabled(model.isRunning)
                             Button("Stop", role: .destructive) { model.disconnect() }
                                 .buttonStyle(.bordered)
                         }
-                        Text("Display should show a moving blue test pattern only if the head unit accepts our stream.")
+                        Text("The dash shows the map, next turn, speed and music once connected. Keeps running when the app is in the background or the screen is locked.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .panel()
+
+                    NavigationPanel(nav: model.nav,
+                                    onNavigate: { model.navigate(to: $0) },
+                                    onStop: { model.stopNavigation() })
+                        .panel()
+                    MusicPanel(music: model.music).panel()
+                    FitPanel(layout: $model.layout, showGuide: $model.showFitGuide).panel()
 
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -177,9 +223,9 @@ struct ContentView: View {
             Text("ZONTES · EASYCONN")
                 .font(.system(size: 12, weight: .bold, design: .monospaced))
                 .foregroundStyle(.cyan)
-            Text("Protocol bridge prototype")
+            Text("RideScreen for iPhone")
                 .font(.title2.bold())
-            Text("Goal: confirm iPhone → Zontes 150X PXC handshake and H.264 test video.")
+            Text("Navigation, music and speed on your Zontes / EasyConn dash.")
                 .font(.subheadline).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -187,7 +233,7 @@ struct ContentView: View {
     }
 }
 
-private extension View {
+extension View {
     func panel() -> some View {
         self.padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)

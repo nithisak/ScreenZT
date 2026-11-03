@@ -8,6 +8,8 @@ import PXCWire
 /// Zontes 150X wire-level behavior is UNVERIFIED until an actual on-bike test.
 final class CarbitBridge {
     var event: ((String) -> Void)?
+    /// Content for the video stream; without it the built-in test card is sent.
+    var dashState: DashState?
     private let queue = DispatchQueue(label: "ridescreen.network")
     private var listeners: [NWListener] = []
     private var connections: [ObjectIdentifier: Client] = [:]
@@ -26,6 +28,7 @@ final class CarbitBridge {
     private var lastKeyframe: Data?
     private var lastFrameAt = DispatchTime.now()
     private var stallTimer: DispatchSourceTimer?
+    private var retryTimer: DispatchSourceTimer?
     private var width = 800
     private var height = 384
     private var isRunning = false
@@ -81,10 +84,27 @@ final class CarbitBridge {
         timer.setEventHandler { [weak self] in self?.sendHeartbeats() }
         timer.resume()
         heartbeat = timer
+        let retry = DispatchSource.makeTimerSource(queue: queue)
+        retry.schedule(deadline: .now() + 6, repeating: .seconds(5))
+        retry.setEventHandler { [weak self] in self?.retryDiscovery(host: host) }
+        retry.resume()
+        retryTimer = retry
     }
 
-    private func browseEasyConn() {
-        report("Searching _EasyConn._tcp with Bonjour (or enter bike IP manually).")
+    /// Auto-connect: keep looking for the dash until it connects back, e.g. after the bike is
+    /// switched on and the iPhone rejoins its Wi-Fi, or after the link drops.
+    private func retryDiscovery(host: String) {
+        guard isRunning, carCtrl == nil, carData == nil, probeConnection == nil else { return }
+        if host.isEmpty {
+            browser?.cancel(); browser = nil
+            browseEasyConn(quiet: true)
+        } else if let port = NWEndpoint.Port(rawValue: 10930) {
+            probe(.hostPort(host: NWEndpoint.Host(host), port: port))
+        }
+    }
+
+    private func browseEasyConn(quiet: Bool = false) {
+        if !quiet { report("Searching _EasyConn._tcp with Bonjour (or enter bike IP manually).") }
         let params = NWParameters.tcp
         params.includePeerToPeer = true
         let b = NWBrowser(for: .bonjour(type: "_EasyConn._tcp", domain: nil), using: params)
@@ -117,6 +137,10 @@ final class CarbitBridge {
                 self.receiveProbeAck(connection, parser: &parser)
             case .failed(let e):
                 self.report("Probe failed: \(e)")
+                connection.cancel()
+                if self.probeConnection === connection { self.probeConnection = nil }
+            case .waiting:
+                // Dash not reachable (yet); drop it so the retry timer can try again.
                 connection.cancel()
                 if self.probeConnection === connection { self.probeConnection = nil }
             default: break
@@ -320,6 +344,8 @@ final class CarbitBridge {
             ByteWire.append16(UInt16(height), to: &reply)
             reply.append(ext)
             send(MediaRequest(17, body: Data(reply)), to: conn)
+            let size = CGSize(width: width, height: height)
+            dashState?.update { $0.frameSize = size }
             report("Capture config \(width)x\(height)")
         case 48:
             var b = [UInt8]()
@@ -333,6 +359,9 @@ final class CarbitBridge {
                 let source = H264TestEncoder()
                 source.onAccessUnit = { [weak self] frame in
                     self?.queue.async { [weak self] in self?.gotEncodedFrame(frame) }
+                }
+                if let dash = dashState {
+                    source.draw = { ctx, w, h in DashRenderer.draw(dash.snapshot, in: ctx, width: w, height: h) }
                 }
                 source.onLog = { [weak self] msg in
                     self?.queue.async { [weak self] in self?.report(msg) }
@@ -412,6 +441,7 @@ final class CarbitBridge {
     private func stopInternal() {
         isRunning = false
         heartbeat?.cancel(); heartbeat = nil
+        retryTimer?.cancel(); retryTimer = nil
         sessionStatus?.cancel(); sessionStatus = nil
         browser?.cancel(); browser = nil
         probeConnection?.cancel(); probeConnection = nil

@@ -10,8 +10,13 @@ import VideoToolbox
 final class H264TestEncoder {
     var onAccessUnit: ((Data) -> Void)?
     var onLog: ((String) -> Void)?
+    /// Draws the frame content (context, width, height). Nil keeps the built-in test card.
+    var draw: ((CGContext, Int, Int) -> Void)?
     private var session: VTCompressionSession?
     private var lastFailure: OSStatus = noErr
+    private let fallback = PCMH264Encoder()
+    private var fallbackTick = 0
+    private var usingFallback = false
     private var timer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "ridescreen.encoder")
     private var frameIndex: Int64 = 0
@@ -64,7 +69,8 @@ final class H264TestEncoder {
     private var forceKeyframeNext = true
 
     private func encodeOne() {
-        guard let s = session, let frame = drawFrame() else { return }
+        guard let s = session else { encodeFallback(); return }
+        guard let frame = drawFrame() else { return }
         let time = CMTime(value: frameIndex, timescale: 10)
         let force: CFDictionary? = forceKeyframeNext
             ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
@@ -76,12 +82,34 @@ final class H264TestEncoder {
                                                      frameProperties: force,
                                                      sourceFrameRefcon: nil,
                                                      infoFlagsOut: &flags)
-        if status == noErr { frameIndex += 1; lastFailure = noErr; return }
-        // iOS can invalidate hardware encoder sessions while the app is backgrounded.
-        if status != lastFailure { onLog?("H.264 encode failed (\(status)); recreating encoder"); lastFailure = status }
+        if status == noErr {
+            frameIndex += 1
+            lastFailure = noErr
+            if usingFallback { usingFallback = false; onLog?("Hardware H.264 encoder restored") }
+            return
+        }
+        // iOS invalidates hardware encoder sessions while the app is backgrounded (-12903).
+        if status != lastFailure { onLog?("H.264 hardware encode failed (\(status))"); lastFailure = status }
         VTCompressionSessionInvalidate(s)
-        session = try? makeSession()
+        session = nil
         forceKeyframeNext = true
+    }
+
+    /// Software I_PCM frames at 2 fps until the hardware encoder can be recreated (every 2 s).
+    private func encodeFallback() {
+        fallbackTick += 1
+        if fallbackTick % 20 == 0, let restored = try? makeSession() {
+            session = restored
+            forceKeyframeNext = true
+            return
+        }
+        guard fallbackTick % 5 == 0, let frame = drawFrame(), let unit = fallback.encode(frame) else { return }
+        if !usingFallback {
+            usingFallback = true
+            onLog?("Hardware encoder unavailable — software fallback (2 fps, \(unit.count / 1024) KB/frame)")
+        }
+        frameIndex += 1
+        onAccessUnit?(unit)
     }
 
     private func drawFrame() -> CVPixelBuffer? {
@@ -103,6 +131,7 @@ final class H264TestEncoder {
                                   space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue |
                                               CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }
+        if let draw { draw(ctx, width, height); return out }
         ctx.setFillColor(CGColor(red: 0.035, green: 0.07, blue: 0.12, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         ctx.setFillColor(CGColor(red: 0.1, green: 0.7, blue: 0.95, alpha: 1))

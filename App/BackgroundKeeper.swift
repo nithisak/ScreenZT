@@ -6,19 +6,23 @@ import CoreLocation
 /// Without this iOS suspends the app within seconds and the bike sockets drop.
 final class BackgroundKeeper: NSObject, CLLocationManagerDelegate {
     var onLog: ((String) -> Void)?
+    /// GPS fixes for the dash map, speed and navigation (delivered on the main thread).
+    var onLocation: ((CLLocation) -> Void)?
     private let manager = CLLocationManager()
     private var activity: CLBackgroundActivitySession?
 
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        manager.distanceFilter = 5
+        manager.activityType = .automotiveNavigation
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = true
     }
 
     func start() {
-        activity = CLBackgroundActivitySession()
+        if activity == nil { activity = CLBackgroundActivitySession() }
         if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
         manager.allowsBackgroundLocationUpdates = true
         manager.startUpdatingLocation()
@@ -39,7 +43,9 @@ final class BackgroundKeeper: NSObject, CLLocationManagerDelegate {
         default: break
         }
     }
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {}
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if let last = locations.last { onLocation?(last) }
+    }
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         onLog?("Location error: \(error.localizedDescription)")
     }

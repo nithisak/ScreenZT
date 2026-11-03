@@ -92,6 +92,21 @@ The screen auto-lock is disabled while streaming.
 Safety: Test while parked. The app does not read true vehicle speed, RPM, warnings,
 or use the bike firmware. Do not depend on this test app for navigation or safety.
 
+## Dash features (v0.2)
+
+- **Navigation:** search a destination (Apple Maps), heading-up dark map with the route,
+  next-turn arrow, distance to the turn, remaining distance and ETA, speed. Reroutes when off route.
+- **Music:** Apple Music / library now playing (title, artist, artwork) with play/pause/skip
+  in the app. iOS does not expose other apps' now-playing info (e.g. Spotify).
+- **Auto-connect:** toggle in step 3. On launch the app starts listening and retries Bonjour
+  (or the saved bike IP) every 5 s, so it reconnects when the bike is switched on and the
+  iPhone rejoins its Wi-Fi. Join the bike Wi-Fi once in Settings so iOS remembers it.
+- **Fit to dash:** arrows and size buttons move/scale the picture live on the dash; the yellow
+  frame shows the picture edges. Saved on the phone.
+- **Background / locked screen:** location background mode keeps the app alive. iOS denies the
+  hardware H.264 encoder in the background, so the app switches to a built-in software
+  encoder (uncompressed I_PCM frames, 2 fps) until it is foregrounded again.
+
 ## Architecture
 
 ```
