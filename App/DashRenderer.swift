@@ -165,7 +165,9 @@ enum DashRenderer {
         let timeW = (time as NSString).size(withAttributes: [.font: bold]).width
         let restW = (rest as NSString).size(withAttributes: [.font: regular]).width
         let width = min(map.width - h, timeW + restW + h * 0.9)
-        let pill = CGRect(x: map.midX - width / 2, y: map.maxY - h - map.height * 0.04, width: width, height: h)
+        // Bottom-right: keeps clear of the rider puck above and Apple's Maps logo bottom-left.
+        let pad = map.height * 0.04
+        let pill = CGRect(x: map.maxX - width - pad, y: map.maxY - h - pad, width: width, height: h)
         UIColor(red: 0.10, green: 0.11, blue: 0.13, alpha: 0.92).setFill()
         UIBezierPath(roundedRect: pill, cornerRadius: h / 2).fill()
         let y = pill.midY - bold.lineHeight / 2

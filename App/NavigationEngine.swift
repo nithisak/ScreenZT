@@ -29,6 +29,31 @@ final class NavigationEngine: ObservableObject {
     private var snapshotting = false
     private var lastSnapshot: (time: Date, location: CLLocation)?
     private var snapshotFailed = false
+    private var lastHeading: CLLocationDirection = 0
+    /// Camera look-ahead as a fraction of camera distance, tuned per snapshot so the rider
+    /// puck settles near `puckTarget` of the map height (clear of the bottom trip pill).
+    private var lookAhead = 0.12
+    private let puckTarget = 0.7
+
+    enum MapMode: String, CaseIterable, Identifiable {
+        case tilted3D = "3D", headingUp = "2D", northUp = "2D North"
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .tilted3D: return "3D (tilted)"
+            case .headingUp: return "2D, direction up"
+            case .northUp: return "2D, north up"
+            }
+        }
+    }
+    @Published var mapMode = MapMode(rawValue: UserDefaults.standard.string(forKey: "mapMode") ?? "") ?? .tilted3D {
+        didSet {
+            UserDefaults.standard.set(mapMode.rawValue, forKey: "mapMode")
+            lookAhead = 0.12
+            lastSnapshot = nil
+            if let location { refreshMap(location) }
+        }
+    }
 
     init(state: DashState) { self.state = state }
 
@@ -197,12 +222,15 @@ final class NavigationEngine: ObservableObject {
         options.traitCollection = UITraitCollection(userInterfaceStyle: hour >= 18 || hour < 6 ? .dark : .light)
         options.pointOfInterestFilter = .excludingAll
         let speedKmh = max(0, loc.speed) * 3.6
-        let altitude = max(350, min(1600, speedKmh * 14))
-        let heading = loc.course >= 0 ? loc.course : 0
-        // Look ahead so the rider sits in the lower part of the map.
-        options.camera = MKMapCamera(lookingAtCenter: Self.offset(loc.coordinate, meters: altitude * 0.2, bearing: heading),
-                                     fromDistance: altitude, pitch: 0, heading: heading)
+        let heading = mapMode == .northUp ? 0 : mapHeading(loc, speedKmh: speedKmh)
+        let tilted = mapMode == .tilted3D
+        let distance = tilted ? max(450, min(1800, speedKmh * 16)) : max(350, min(1600, speedKmh * 14))
+        // Look ahead so the rider sits in the lower part of the map, facing the road.
+        let ahead = mapMode == .northUp ? 0 : distance * lookAhead
+        options.camera = MKMapCamera(lookingAtCenter: Self.offset(loc.coordinate, meters: ahead, bearing: heading),
+                                     fromDistance: distance, pitch: tilted ? 55 : 0, heading: heading)
         let rider = loc.coordinate
+        let tuneLookAhead = mapMode != .northUp
         let coordinates = route.map { Self.coordinates(of: $0.polyline) } ?? []
 
         MKMapSnapshotter(options: options).start(with: .global(qos: .userInitiated)) { [weak self] snapshot, error in
@@ -238,8 +266,33 @@ final class NavigationEngine: ObservableObject {
             let anchor = CGPoint(x: size.width > 0 ? p.x / size.width : 0.5,
                                  y: size.height > 0 ? p.y / size.height : 0.5)
             self.state.update { $0.map = image.cgImage; $0.mapAnchor = anchor }
-            DispatchQueue.main.async { self.snapshotting = false; self.snapshotFailed = false }
+            DispatchQueue.main.async {
+                self.snapshotting = false
+                self.snapshotFailed = false
+                // Nudge the look-ahead so the puck converges on the target height.
+                let below = Double(anchor.y) - 0.5
+                if tuneLookAhead {
+                    let ratio = below > 0.02 ? (self.puckTarget - 0.5) / below : 1.3
+                    self.lookAhead = min(0.8, max(0.02, self.lookAhead * min(1.3, max(0.7, ratio))))
+                }
+            }
         }
+    }
+
+    /// Which way the map faces. GPS course is only valid while moving, so when parked use the
+    /// direction of the route ahead (if navigating) or the last course ridden.
+    private func mapHeading(_ loc: CLLocation, speedKmh: Double) -> CLLocationDirection {
+        if speedKmh > 5, loc.course >= 0 {
+            lastHeading = loc.course
+        } else if let route, !route.steps.isEmpty {
+            let steps = route.steps
+            let target = stepIndex + 1 < steps.count ? Self.start(of: steps[stepIndex + 1]) : Self.end(of: steps[steps.count - 1])
+            if loc.distance(from: target) > 20 {
+                let a = MKMapPoint(loc.coordinate), b = MKMapPoint(target.coordinate)
+                lastHeading = (Self.bearing(a, b) + 360).truncatingRemainder(dividingBy: 360)
+            }
+        }
+        return lastHeading
     }
 
     // MARK: - Geometry

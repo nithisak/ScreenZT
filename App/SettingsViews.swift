@@ -52,6 +52,14 @@ struct SettingsView: View {
             }
 
             Section {
+                MapModePicker(nav: model.nav)
+            } header: {
+                Text("Dash map")
+            } footer: {
+                Text("3D tilts the camera forward like a car navigator. When parked, the map faces along the route.")
+            }
+
+            Section {
                 FitPanel(layout: $model.layout, showGuide: $model.showFitGuide)
             } header: {
                 Text("Fit picture to dash")
@@ -82,6 +90,17 @@ struct SettingsView: View {
     private static var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
+    }
+}
+
+/// Observes the navigation engine directly so the selection updates when changed.
+private struct MapModePicker: View {
+    @ObservedObject var nav: NavigationEngine
+
+    var body: some View {
+        Picker("Map view", selection: $nav.mapMode) {
+            ForEach(NavigationEngine.MapMode.allCases) { Text($0.label).tag($0) }
+        }
     }
 }
 
