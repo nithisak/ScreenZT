@@ -61,17 +61,21 @@ enum DashRenderer {
         let gap = (r.safe.height * 0.035).rounded()
         drawMap(s, in: r.map)
 
-        // Side column: turn (or clock) card, speed card, optional music card.
+        // Side column: turn (or clock) card, trip card while navigating, optional music card.
+        // Speed is left to the dash's own speedometer.
         let side = r.side
         let musicH = s.music == nil ? 0 : (side.height * 0.27).rounded()
-        let speedH = (side.height * 0.24).rounded()
-        let topH = side.height - speedH - gap - (musicH > 0 ? musicH + gap : 0)
+        let tripH = s.nav == nil ? 0 : (side.height * 0.2).rounded()
+        let topH = side.height - (tripH > 0 ? tripH + gap : 0) - (musicH > 0 ? musicH + gap : 0)
         let top = CGRect(x: side.minX, y: side.minY, width: side.width, height: topH)
-        let speed = CGRect(x: side.minX, y: top.maxY + gap, width: side.width, height: speedH)
-        if let nav = s.nav { drawTurn(nav, in: top) } else { drawClock(in: top) }
-        drawSpeed(s, in: speed)
+        if let nav = s.nav {
+            drawTurn(nav, in: top)
+            drawTrip(nav, in: CGRect(x: side.minX, y: top.maxY + gap, width: side.width, height: tripH))
+        } else {
+            drawClock(in: top)
+        }
         if let music = s.music {
-            drawMusic(music, in: CGRect(x: side.minX, y: speed.maxY + gap, width: side.width, height: musicH))
+            drawMusic(music, in: CGRect(x: side.minX, y: side.maxY - musicH, width: side.width, height: musicH))
         }
 
         if s.showFitGuide {
@@ -161,27 +165,25 @@ enum DashRenderer {
              font: font(rect.height * 0.12, .medium), color: dim, align: .center)
     }
 
-    private static func drawSpeed(_ s: DashSnapshot, in rect: CGRect) {
+    /// Arrival time on the left, remaining distance on the right.
+    private static func drawTrip(_ nav: DashNav, in rect: CGRect) {
         let shape = cardShape(rect)
         card.setFill(); shape.fill(); stroke(shape)
-        let pad = rect.height * 0.14
-        let inner = rect.insetBy(dx: pad, dy: pad * 0.6)
-        let speed = s.speedKmh.map { "\(Int($0.rounded()))" } ?? "--"
-        let speedFont = font(inner.height * 0.82, .heavy)
-        let speedW = (speed as NSString).size(withAttributes: [.font: speedFont]).width
-        text(speed, CGRect(x: inner.minX, y: inner.minY, width: speedW + 2, height: inner.height), font: speedFont)
-        text("km/h", CGRect(x: inner.minX + speedW + pad * 0.4, y: inner.maxY - inner.height * 0.42,
-                            width: inner.width * 0.3, height: inner.height * 0.4),
-             font: font(inner.height * 0.26, .semibold), color: dim)
-
-        guard let nav = s.nav else { return }
-        let right = CGRect(x: inner.midX, y: inner.minY, width: inner.width / 2, height: inner.height)
-        text("ETA \(clock.string(from: nav.eta))",
-             CGRect(x: right.minX, y: right.minY + right.height * 0.08, width: right.width, height: right.height * 0.46),
-             font: font(inner.height * 0.32, .bold), color: accent, align: .right)
+        let pad = rect.height * 0.18
+        let inner = rect.insetBy(dx: pad, dy: 0)
+        let big = font(rect.height * 0.42, .bold)
+        let small = font(rect.height * 0.24, .medium)
+        let y = rect.midY - big.lineHeight / 2
+        let label = "ETA"
+        let labelW = (label as NSString).size(withAttributes: [.font: small]).width
+        text(label, CGRect(x: inner.minX, y: rect.midY - small.lineHeight / 2, width: labelW + 2, height: small.lineHeight + 2),
+             font: small, color: dim)
+        text(clock.string(from: nav.eta),
+             CGRect(x: inner.minX + labelW + pad * 0.4, y: y, width: inner.width / 2, height: big.lineHeight + 2),
+             font: big, color: accent)
         text(DashRenderer.distanceText(nav.remaining),
-             CGRect(x: right.minX, y: right.minY + right.height * 0.55, width: right.width, height: right.height * 0.4),
-             font: font(inner.height * 0.26, .medium), color: dim, align: .right)
+             CGRect(x: inner.midX, y: y, width: inner.width / 2, height: big.lineHeight + 2),
+             font: big, align: .right)
     }
 
     private static func drawMusic(_ m: DashMusic, in rect: CGRect) {
