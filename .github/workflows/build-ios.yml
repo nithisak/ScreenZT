@@ -1,6 +1,8 @@
 name: Build ScreenZT
+# Builds only when work is merged into main (or on demand); pushes to dev don't build.
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
