@@ -23,6 +23,13 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
         get { UserDefaults.standard.string(forKey: "spotifyToken") }
         set { UserDefaults.standard.set(newValue, forKey: "spotifyToken") }
     }
+    /// Spotify's access token lasts one hour; after that every connect attempt fails.
+    private var tokenAt: Date {
+        get { Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "spotifyTokenAt")) }
+        set { UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: "spotifyTokenAt") }
+    }
+    private static let tokenLifetime: TimeInterval = 55 * 60
+    var isExpired: Bool { token != nil && Date().timeIntervalSince(tokenAt) > Self.tokenLifetime }
     private lazy var remote: SPTAppRemote = {
         let config = SPTConfiguration(clientID: Self.clientID, redirectURL: Self.redirect)
         let remote = SPTAppRemote(configuration: config, logLevel: .error)
@@ -67,6 +74,7 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
         let params = remote.authorizationParameters(from: url)
         if let accessToken = params?[SPTAppRemoteAccessTokenKey] {
             token = accessToken
+            tokenAt = Date()
             failureLogged = false
             onLog?("Spotify linked")
             connectIfPossible()
@@ -77,9 +85,18 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
     }
 
     func connectIfPossible() {
-        guard let token, !remote.isConnected else { return }
+        guard let token, !remote.isConnected, !isExpired else { return }
         remote.connectionParameters.accessToken = token
         remote.connect()
+    }
+
+    /// Call when the app comes to the foreground: an expired session is renewed by a quick
+    /// hop to Spotify and back (no approval screen the second time).
+    func refreshIfExpired() {
+        guard isExpired, !remote.isConnected else { return }
+        onLog?("Spotify session expired — renewing via the Spotify app")
+        tokenAt = Date()   // one hop per hour even if Spotify doesn't call back
+        link()
     }
 
     func playPause() {
@@ -105,7 +122,7 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
     }
 
     func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
-        // Usually Spotify isn't running; an expired token also lands here (re-link in Settings).
+        // Usually Spotify isn't running (expired tokens are renewed by refreshIfExpired).
         if !failureLogged {
             failureLogged = true
             onLog?("Spotify not reachable (open Spotify, or re-link if this persists): \(error?.localizedDescription ?? "?")")

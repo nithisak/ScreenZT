@@ -236,7 +236,10 @@ struct ContentView: View {
         .tint(Theme.accent)
         .onChange(of: scenePhase) { _, phase in
             model.note("App phase: \(phase)", "app")
-            if phase == .active, !model.stopped { model.music.spotify.connectIfPossible() }
+            if phase == .active, !model.stopped {
+                model.music.spotify.refreshIfExpired()
+                model.music.spotify.connectIfPossible()
+            }
         }
         .onOpenURL { url in model.music.spotify.handle(url) }
     }
