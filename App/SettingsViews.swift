@@ -76,7 +76,7 @@ struct SettingsView: View {
             } header: {
                 Text("Dash map")
             } footer: {
-                Text("3D tilts the camera forward like a car navigator. When parked, the map faces along the route. Motorcycles under 400 cc may not use motorways or expressways in Thailand.")
+                Text("2D glides smoothly with every movement. 3D tilts the camera forward like a car navigator but updates in steps, and turns 2D while the phone is locked. Motorcycles under 400 cc may not use motorways or expressways in Thailand.")
             }
 
             Section {

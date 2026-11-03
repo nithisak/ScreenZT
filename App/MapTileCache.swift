@@ -169,12 +169,14 @@ final class MapTileCache {
         return image
     }
 
-    // MARK: - Compose (background, CPU only)
+    // MARK: - Compose (CPU only, any thread)
 
     /// Draws a heading-up map of `size` with the rider at `anchor` (fractions of the size)
-    /// and `metersTall` of ground from top to bottom, plus the route on top.
+    /// and `metersTall` of ground from top to bottom, plus the route on top. `missing` counts
+    /// visible tiles that aren't cached yet (drawn as plain background).
     func compose(size: CGSize, rider: CLLocationCoordinate2D, heading: CLLocationDirection,
-                 metersTall: Double, anchor: CGPoint, route: [CLLocationCoordinate2D], dark: Bool) -> CGImage? {
+                 metersTall: Double, anchor: CGPoint, route: [CLLocationCoordinate2D],
+                 dark: Bool) -> (image: CGImage, missing: Int)? {
         guard size.width > 1, size.height > 1 else { return nil }
         let r = MKMapPoint(rider)
         let scale = size.height / (metersTall / MKMetersPerMapPointAtLatitude(rider.latitude))
@@ -188,6 +190,7 @@ final class MapTileCache {
         let y0 = Int(floor((r.y + visible.minY) / t)), y1 = Int(floor((r.y + visible.maxY) / t))
         guard x1 - x0 < 12, y1 - y0 < 12 else { return nil }
 
+        var missing = 0
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -199,7 +202,7 @@ final class MapTileCache {
             ctx.interpolationQuality = .medium
             for y in y0...y1 {
                 for x in x0...x1 {
-                    guard let tile = self.image(x: x, y: y, dark: dark) else { continue }
+                    guard let tile = self.image(x: x, y: y, dark: dark) else { missing += 1; continue }
                     // 0.5 px overlap hides seams between tiles.
                     let pad = 0.5 / scale
                     UIImage(cgImage: tile).draw(in: CGRect(x: Double(x) * t - r.x - pad, y: Double(y) * t - r.y - pad,
@@ -222,7 +225,7 @@ final class MapTileCache {
             UIColor(red: 0, green: 229 / 255, blue: 229 / 255, alpha: 1).setStroke()   // ScreenZT cyan
             path.stroke()
         }
-        return rendered.cgImage
+        return rendered.cgImage.map { ($0, missing) }
     }
 
     // MARK: - Helpers

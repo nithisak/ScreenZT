@@ -54,7 +54,7 @@ final class NavigationEngine: ObservableObject {
     /// Spoken prompts (Settings → Voice guidance).
     let voice = VoiceGuide()
     private var tilesCenter: CLLocation?
-    private var routeCoordinates: [CLLocationCoordinate2D] = []
+    private var routeCoordinates: [CLLocationCoordinate2D] = [] { didSet { lastFrame = nil } }
     private var drawingOffline = false
     /// Visible map height (metres) per metre of camera distance, measured from flat snapshots.
     private var metersPerDistance = 0.55
@@ -81,6 +81,7 @@ final class NavigationEngine: ObservableObject {
             UserDefaults.standard.set(mapMode.rawValue, forKey: "mapMode")
             lookAhead = 0.12
             lastSnapshot = nil
+            lastFrame = nil
             if let location { refreshMap(location) }
         }
     }
@@ -213,6 +214,7 @@ final class NavigationEngine: ObservableObject {
     /// Re-snapshot right away, e.g. after the dash layout changed the map's size.
     func invalidateMap() {
         lastSnapshot = nil
+        lastFrame = nil
         if snapshotting { needsRefresh = true } else if let location { refreshMap(location) }
     }
     private var needsRefresh = false
@@ -244,6 +246,9 @@ final class NavigationEngine: ObservableObject {
         let kmh = max(0, new.speed) * 3.6
         state.update { $0.speedKmh = kmh < 3 ? 0 : kmh }
         if route != nil { advance(new) } else if destination != nil { requestRoute() }
+        fix = (new, Date())
+        targetHeading = mapHeading(new, speedKmh: kmh)
+        startFrames()
         refreshMap(new)
     }
 
@@ -378,12 +383,14 @@ final class NavigationEngine: ObservableObject {
             snapshotGeneration += 1
         }
         guard !snapshotting else { return }
+        // 2D and locked-phone maps are drawn from tiles by frame(); snapshots are only for 3D,
+        // or for 2D while the tiles around the rider are still downloading.
+        if usesTiles, !(tilesIncomplete && !background) { return }
         // Refresh often only when moving quickly; parked or slow riding needs far fewer snapshots.
-        // Cached-tile maps are cheap, so they follow every GPS fix.
         let nearTurn = (liveNav?.distanceToTurn ?? .greatestFiniteMagnitude) < 400
-        let interval: TimeInterval = background ? 0.8 : max(0, loc.speed) * 3.6 > 15 || nearTurn ? 1.5 : 4
+        let interval: TimeInterval = max(0, loc.speed) * 3.6 > 15 || nearTurn ? 1.5 : 4
         if let last = lastSnapshot, Date().timeIntervalSince(last.time) < interval,
-           loc.distance(from: last.location) < (background ? 3 : 15) { return }
+           loc.distance(from: last.location) < 15 { return }
         snapshotting = true
         snapshotStarted = Date()
         lastSnapshot = (Date(), loc)
@@ -397,23 +404,6 @@ final class NavigationEngine: ObservableObject {
         let coordinates = routeAhead(loc)
         let rider = loc.coordinate
 
-        if background {
-            // 2D only: the tiles are flat, so 3D falls back to direction-up while locked.
-            let anchor = CGPoint(x: 0.5, y: mapMode == .northUp ? 0.5 : puckTarget)
-            let meters = cameraDistance(speedKmh: speedKmh, tilted: false) * metersPerDistance
-            let dark = isDark
-            composeQueue.async { [weak self] in
-                guard let self else { return }
-                let image = self.tiles.compose(size: mapRect.size, rider: rider, heading: heading, metersTall: meters,
-                                               anchor: anchor, route: coordinates, dark: dark)
-                DispatchQueue.main.async {
-                    guard generation == self.snapshotGeneration else { return }
-                    self.snapshotting = false
-                    if let image { self.state.update { $0.map = image; $0.mapAnchor = anchor } }
-                }
-            }
-            return
-        }
 
         let options = MKMapSnapshotter.Options()
         options.size = mapRect.size
@@ -485,6 +475,91 @@ final class NavigationEngine: ObservableObject {
                     self.needsRefresh = false
                     self.invalidateMap()
                 }
+            }
+        }
+    }
+
+    // MARK: - Smooth map (2D, and any mode while locked)
+
+    // The tile map is redrawn five times a second from a position predicted from the last
+    // GPS fix (speed × time along the course), easing position, heading and zoom, so it
+    // glides instead of jumping once per fix like the snapshots did.
+    private var frameTimer: Timer?
+    private var fix: (location: CLLocation, at: Date)?
+    private var targetHeading: CLLocationDirection = 0
+    private var shown: (point: MKMapPoint, heading: Double, meters: Double)?
+    private var lastFrame: (point: MKMapPoint, heading: Double, meters: Double)?
+    private var lastFrameAt = Date.distantPast
+    private var composing = false
+    /// Tiles around the rider aren't all cached yet; the screen-on 2D map uses snapshots meanwhile.
+    private var tilesIncomplete = false
+
+    private var usesTiles: Bool {
+        mapMode != .tilted3D || forceOffline || UIApplication.shared.applicationState == .background
+    }
+
+    private func startFrames() {
+        guard frameTimer == nil else { return }
+        frameTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.frame() }
+    }
+
+    private func frame() {
+        guard usesTiles, let fix, !composing else { return }
+        let snap = state.snapshot
+        let mapRect = DashRenderer.rects(frame: snap.frameSize, layout: snap.layout).map
+        guard mapRect.width > 10, mapRect.height > 10 else { return }
+        let background = UIApplication.shared.applicationState == .background
+        // Locked, the dash gets fewer frames; don't draw more than are sent.
+        if background, Date().timeIntervalSince(lastFrameAt) < 0.33 { return }
+
+        let loc = fix.location
+        let speed = max(0, loc.speed)
+        var target = MKMapPoint(loc.coordinate)
+        if speed > 1.5, loc.course >= 0 {
+            let dt = min(1.5, Date().timeIntervalSince(fix.at))
+            target = MKMapPoint(Self.offset(loc.coordinate, meters: speed * dt, bearing: loc.course))
+        }
+        let headingTarget = mapMode == .northUp ? 0 : targetHeading
+        let metersTarget = cameraDistance(speedKmh: speed * 3.6, tilted: false) * metersPerDistance
+        let goal = (point: target, heading: headingTarget, meters: metersTarget)
+        var s = shown ?? goal
+        if s.point.distance(to: target) > 200 {
+            s = goal   // first frame, or a GPS jump: no easing
+        } else {
+            s.point = MKMapPoint(x: s.point.x + (target.x - s.point.x) * 0.5, y: s.point.y + (target.y - s.point.y) * 0.5)
+            var turn = (headingTarget - s.heading).truncatingRemainder(dividingBy: 360)
+            if turn > 180 { turn -= 360 } else if turn < -180 { turn += 360 }
+            s.heading = (s.heading + turn * 0.3 + 360).truncatingRemainder(dividingBy: 360)
+            s.meters += (metersTarget - s.meters) * 0.15
+        }
+        shown = s
+        // Parked and nothing changed: keep the frame already on the dash.
+        if let last = lastFrame, last.point.distance(to: s.point) < 0.3,
+           abs(last.heading - s.heading) < 0.2, abs(last.meters - s.meters) < 1 { return }
+        lastFrame = s
+        lastFrameAt = Date()
+
+        composing = true
+        let rider = s.point.coordinate
+        let route = routeAhead(CLLocation(latitude: rider.latitude, longitude: rider.longitude))
+        let anchor = CGPoint(x: 0.5, y: mapMode == .northUp ? 0.5 : puckTarget)
+        let heading = s.heading, meters = s.meters, dark = isDark
+        let showPartial = background || forceOffline
+        composeQueue.async { [weak self] in
+            guard let self else { return }
+            let result = self.tiles.compose(size: mapRect.size, rider: rider, heading: heading, metersTall: meters,
+                                            anchor: anchor, route: route, dark: dark)
+            DispatchQueue.main.async {
+                self.composing = false
+                guard let result else { return }
+                let incomplete = result.missing > 0
+                if incomplete != self.tilesIncomplete {
+                    self.tilesIncomplete = incomplete
+                    if incomplete, !showPartial { self.lastSnapshot = nil; self.refreshMap(loc) }
+                }
+                // Screen on with holes in the cache: the snapshot map stays up until it fills.
+                guard !incomplete || showPartial else { return }
+                self.state.update { $0.map = result.image; $0.mapAnchor = anchor }
             }
         }
     }
