@@ -17,6 +17,11 @@ final class H264TestEncoder {
     private let fallback = PCMH264Encoder()
     private var fallbackTick = 0
     private var usingFallback = false
+    private var lastOutputAt = DispatchTime.now()
+    private var watchdogLogged = false
+    private var hwFrames = 0
+    private var swFrames = 0
+    private var statsAt = DispatchTime.now()
     private var timer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "ridescreen.encoder")
     private var frameIndex: Int64 = 0
@@ -27,6 +32,7 @@ final class H264TestEncoder {
         stop()
         width = w; height = h; frameIndex = 0
         session = try makeSession()
+        lastOutputAt = .now()
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: .milliseconds(100))
         t.setEventHandler { [weak self] in self?.encodeOne() }
@@ -69,6 +75,13 @@ final class H264TestEncoder {
     private var forceKeyframeNext = true
 
     private func encodeOne() {
+        logStats()
+        // In the background a recreated hardware session can accept frames yet emit nothing.
+        if let s = session, DispatchTime.now() > lastOutputAt + .milliseconds(1500) {
+            if !watchdogLogged { watchdogLogged = true; onLog?("Hardware encoder produced no output for 1.5 s") }
+            VTCompressionSessionInvalidate(s)
+            session = nil
+        }
         guard let s = session else { encodeFallback(); return }
         guard let frame = drawFrame() else { return }
         let time = CMTime(value: frameIndex, timescale: 10)
@@ -85,7 +98,6 @@ final class H264TestEncoder {
         if status == noErr {
             frameIndex += 1
             lastFailure = noErr
-            if usingFallback { usingFallback = false; onLog?("Hardware H.264 encoder restored") }
             return
         }
         // iOS invalidates hardware encoder sessions while the app is backgrounded (-12903).
@@ -100,6 +112,7 @@ final class H264TestEncoder {
         fallbackTick += 1
         if fallbackTick % 20 == 0, let restored = try? makeSession() {
             session = restored
+            lastOutputAt = .now()
             forceKeyframeNext = true
             return
         }
@@ -109,7 +122,15 @@ final class H264TestEncoder {
             onLog?("Hardware encoder unavailable — software fallback (2 fps, \(unit.count / 1024) KB/frame)")
         }
         frameIndex += 1
+        swFrames += 1
         onAccessUnit?(unit)
+    }
+
+    /// Every 10 s, report frame counts whenever the stream is not at full hardware rate.
+    private func logStats() {
+        guard DispatchTime.now() > statsAt + .seconds(10) else { return }
+        if hwFrames < 80 { onLog?("Video last 10 s: \(hwFrames) hardware + \(swFrames) software frames") }
+        hwFrames = 0; swFrames = 0; statsAt = .now()
     }
 
     private func drawFrame() -> CVPixelBuffer? {
@@ -169,6 +190,16 @@ final class H264TestEncoder {
                                        destination: pointer.baseAddress!)
         }
         guard status == kCMBlockBufferNoErr else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.lastOutputAt = .now()
+            self.hwFrames += 1
+            if self.usingFallback || self.watchdogLogged {
+                self.usingFallback = false
+                self.watchdogLogged = false
+                self.onLog?("Hardware H.264 encoder restored")
+            }
+        }
         var i = 0
         var out = Data()
         var containsIDR = false

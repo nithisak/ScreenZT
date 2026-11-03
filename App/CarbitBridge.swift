@@ -434,8 +434,11 @@ final class CarbitBridge {
     }
     private func remove(_ client: Client) {
         connections.removeValue(forKey: ObjectIdentifier(client.connection))
-        if carData === client.connection { carData = nil; sessionStatus?.cancel(); sessionStatus = nil }
-        if carCtrl === client.connection { carCtrl = nil }
+        if carData === client.connection {
+            carData = nil; sessionStatus?.cancel(); sessionStatus = nil
+            report("CAR_DATA link closed")
+        }
+        if carCtrl === client.connection { carCtrl = nil; report("CAR_CTRL link closed") }
         waiters.removeAll { $0 === client.connection }
     }
     private func stopInternal() {

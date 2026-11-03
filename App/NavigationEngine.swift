@@ -61,7 +61,9 @@ final class NavigationEngine: ObservableObject {
 
     func update(_ new: CLLocation) {
         location = new
-        state.update { $0.speedKmh = max(0, new.speed) * 3.6 }
+        // GPS jitter reports 1–2 km/h while parked.
+        let kmh = max(0, new.speed) * 3.6
+        state.update { $0.speedKmh = kmh < 3 ? 0 : kmh }
         if route != nil { advance(new) } else if destination != nil { requestRoute() }
         refreshMap(new)
     }
@@ -106,7 +108,9 @@ final class NavigationEngine: ObservableObject {
         let nav = DashNav(
             instruction: arriving ? (destination?.name ?? "Destination") : steps[stepIndex + 1].instructions,
             distanceToTurn: toTurn, remaining: remaining, eta: eta,
-            maneuver: arriving ? .arrive : Self.maneuver(into: steps[stepIndex], outOf: steps[stepIndex + 1]))
+            maneuver: arriving ? .arrive
+                : Self.maneuver(fromText: steps[stepIndex + 1].instructions)
+                    ?? Self.maneuver(into: steps[stepIndex], outOf: steps[stepIndex + 1]))
         state.update { $0.nav = nav }
 
         let offCurrent = Self.distance(from: loc, to: steps[stepIndex]) > 60
@@ -206,6 +210,22 @@ final class NavigationEngine: ObservableObject {
 
     private static func bearing(_ a: MKMapPoint, _ b: MKMapPoint) -> Double {
         atan2(b.x - a.x, a.y - b.y) * 180 / .pi   // map y grows southwards
+    }
+
+    /// Apple's localized instruction is the most reliable maneuver source; geometry is the fallback.
+    private static func maneuver(fromText text: String) -> DashManeuver? {
+        let t = text.lowercased()
+        func has(_ words: String...) -> Bool { words.contains { t.contains($0) } }
+        if has("u-turn", "u turn", "กลับรถ") { return .uTurn }
+        if has("arrive", "destination", "ถึงจุดหมาย", "จุดหมายปลายทาง") { return .arrive }
+        if has("slight left", "keep left", "bear left", "ชิดซ้าย", "เบี่ยงซ้าย", "เฉียงซ้าย") { return .slightLeft }
+        if has("slight right", "keep right", "bear right", "ชิดขวา", "เบี่ยงขวา", "เฉียงขวา") { return .slightRight }
+        if has("sharp left", "หักซ้าย") { return .sharpLeft }
+        if has("sharp right", "หักขวา") { return .sharpRight }
+        if has("turn left", "เลี้ยวซ้าย") { return .left }
+        if has("turn right", "เลี้ยวขวา") { return .right }
+        if has("continue", "straight", "head ", "ตรงไป", "ตรงต่อไป", "ขับตรง", "ไปตาม") { return .straight }
+        return nil
     }
 
     private static func maneuver(into a: MKRoute.Step, outOf b: MKRoute.Step) -> DashManeuver {
