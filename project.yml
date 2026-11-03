@@ -19,7 +19,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.ridescreen.poc.ios
-        SWIFT_VERSION: '5.9'
+        SWIFT_VERSION: '5.0'
         IPHONEOS_DEPLOYMENT_TARGET: '17.0'
         TARGETED_DEVICE_FAMILY: '1'
         CODE_SIGN_STYLE: Automatic

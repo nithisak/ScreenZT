@@ -47,7 +47,9 @@ final class BridgeModel: ObservableObject {
             DispatchQueue.main.async {
                 switch result {
                 case .success: self?.wifiStatus = "Join request accepted — verify Wi-Fi in Settings"
-                case .failure(let e): self?.wifiStatus = "Wi-Fi join failed: \(e.localizedDescription)"
+                // Sideloaded builds (free Apple ID) lack the Hotspot Configuration entitlement.
+                case .failure(let e): self?.wifiStatus = "Auto-join unavailable (\(e.localizedDescription)). " +
+                    "Open Settings → Wi-Fi and join \"\(pairing.ssid)\" manually, then return here."
                 }
             }
         }
@@ -90,8 +92,14 @@ struct ContentView: View {
 
                     VStack(alignment: .leading, spacing: 9) {
                         Label("2 · Join motorcycle Wi-Fi", systemImage: "wifi").font(.headline)
-                        Button("Join bike Wi-Fi") { model.joinWiFi() }
-                            .buttonStyle(.borderedProminent)
+                        HStack {
+                            Button("Join bike Wi-Fi") { model.joinWiFi() }
+                                .buttonStyle(.borderedProminent)
+                            if let pairing = model.pairing, !pairing.password.isEmpty {
+                                Button("Copy Wi-Fi password") { UIPasteboard.general.string = pairing.password }
+                                    .buttonStyle(.bordered)
+                            }
+                        }
                         Text(model.wifiStatus).font(.caption).foregroundStyle(.secondary)
                     }
                     .panel()

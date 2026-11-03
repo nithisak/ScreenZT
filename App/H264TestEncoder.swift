@@ -148,9 +148,9 @@ final class H264TestEncoder {
                 var parameterSetSize = 0
                 if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(description,
                      parameterSetIndex: idx,
-                     parameterSetPointer: &parameterSet,
-                     parameterSetSize: &parameterSetSize,
-                     parameterSetCount: nil, nalUnitHeaderLength: nil) == noErr,
+                     parameterSetPointerOut: &parameterSet,
+                     parameterSetSizeOut: &parameterSetSize,
+                     parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
                      let parameterSet {
                     config.append(contentsOf: [0, 0, 0, 1])
                     config.append(parameterSet, count: parameterSetSize)

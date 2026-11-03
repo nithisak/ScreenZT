@@ -43,6 +43,20 @@ streaming. It does not modify the bike's ECU, firmware, or original instrument c
    set up Apple Developer signing and a macOS Xcode build environment (owned/rented
    or suitable cloud signing service). Provisioning and certificates are not included.
 
+### Install on an iPhone without a Mac (free Apple ID + Sideloadly)
+
+1. After a green CI run, download the `RideScreenIOS-iphone-unsigned-ipa` artifact and unzip it
+   to get `RideScreenIOS-unsigned.ipa`.
+2. On Windows install iTunes and iCloud (the apple.com installers, not the Microsoft Store
+   versions), then [Sideloadly](https://sideloadly.io).
+3. Connect the iPhone by USB, drop the IPA into Sideloadly, sign in with your Apple ID, Start.
+4. On the iPhone enable Settings → Privacy & Security → Developer Mode, then trust your
+   Apple ID under Settings → General → VPN & Device Management.
+
+Limits of a free Apple ID: the app expires after 7 days (re-sideload), and the Hotspot
+Configuration entitlement is not granted, so **Join bike Wi-Fi** will fail. Join the bike's
+Wi-Fi manually in Settings (use **Copy Wi-Fi password**), then continue with step 3 in the app.
+
 ### Optional local testing
 
 From a terminal with Swift >= 5.9:

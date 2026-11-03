@@ -25,11 +25,42 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee simulator-build.log
+      - name: Compile iPhone app (unsigned, for Sideloadly)
+        run: |
+          set -o pipefail
+          xcodebuild -project RideScreenIOS.xcodeproj \
+            -scheme RideScreenIOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee device-build.log
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/Build/Products/Release-iphoneos/RideScreenIOS.app ipa/Payload/
+          cd ipa && zip -qry ../RideScreenIOS-unsigned.ipa Payload
+      - name: Report compiler errors as annotations
+        if: failure()
+        run: |
+          cat simulator-build.log device-build.log 2>/dev/null \
+            | grep -E '(error|fatal error):' | sort -u | head -40 \
+            | while IFS= read -r line; do echo "::error::$line"; done
       - name: Upload simulator app
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: RideScreenIOS-simulator-unsigned
           path: build/Build/Products/Debug-iphonesimulator/RideScreenIOS.app
+          if-no-files-found: error
+      - name: Upload unsigned iPhone IPA
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RideScreenIOS-iphone-unsigned-ipa
+          path: RideScreenIOS-unsigned.ipa
           if-no-files-found: error
