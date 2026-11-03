@@ -87,6 +87,10 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
         if state.isPaused { remote.playerAPI?.resume(nil) } else { remote.playerAPI?.pause(nil) }
     }
     func next() { remote.playerAPI?.skip(toNext: nil) }
+    var isShuffling: Bool { playerState?.playbackOptions.isShuffling ?? false }
+    var isRepeating: Bool { (playerState?.playbackOptions.repeatMode ?? .off) != .off }
+    func setShuffle(_ on: Bool) { remote.playerAPI?.setShuffle(on, callback: nil) }
+    func setRepeat(_ on: Bool) { remote.playerAPI?.setRepeatMode(on ? .context : .off, callback: nil) }
     func previous() { remote.playerAPI?.skip(toPrevious: nil) }
 
     // MARK: - SPTAppRemoteDelegate

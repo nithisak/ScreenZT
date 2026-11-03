@@ -18,12 +18,14 @@ enum DashRenderer {
     private static let turnGreen = UIColor(red: 0.05, green: 0.47, blue: 0.30, alpha: 1)
     private static let thenGreen = UIColor(red: 0.03, green: 0.33, blue: 0.21, alpha: 1)
     private static let good = UIColor(red: 0.30, green: 0.85, blue: 0.45, alpha: 1)
-    private static let routeBlue = UIColor(red: 0.26, green: 0.52, blue: 0.96, alpha: 1)
+    private static let routeBlue = UIColor(red: 0, green: 229 / 255, blue: 229 / 255, alpha: 1)   // ScreenZT cyan
     private static let dim = UIColor(white: 0.66, alpha: 1)
     private static let thai = Locale.preferredLanguages.first?.hasPrefix("th") ?? false
     private static let clock: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "HH:mm"; return f
     }()
+    /// "HH:mm" for arrival times, shared with the phone UI.
+    static var etaFormatter: DateFormatter { clock }
     private static let dayFormat: DateFormatter = {
         let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEdMMM"); return f
     }()
@@ -222,7 +224,9 @@ enum DashRenderer {
 
     private static func drawTurnCard(_ nav: DashNav, in rect: CGRect) {
         let shape = UIBezierPath(roundedRect: rect, cornerRadius: min(rect.width, rect.height) * 0.14)
-        UIColor(red: 0.14, green: 0.15, blue: 0.18, alpha: 1).setFill(); shape.fill()
+        UIColor(red: 21 / 255, green: 26 / 255, blue: 32 / 255, alpha: 1).setFill(); shape.fill()
+        shape.lineWidth = 3
+        UIColor(red: 1, green: 210 / 255, blue: 0, alpha: 1).setStroke(); shape.stroke()
         let pad = rect.height * 0.14
         let icon = min(rect.height - pad * 2, rect.width * 0.3)
         let iconRect = CGRect(x: rect.minX + pad, y: rect.midY - icon / 2, width: icon, height: icon)

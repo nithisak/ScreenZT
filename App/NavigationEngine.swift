@@ -22,6 +22,9 @@ final class NavigationEngine: ObservableObject {
     @Published var query = ""
     @Published private(set) var recents: [RecentPlace] = NavigationEngine.loadRecents()
     @Published private(set) var saved: [SavedPlace] = NavigationEngine.loadSaved()
+    /// Next-turn info and route for the phone's Navigation tab (the dash reads DashState).
+    @Published private(set) var liveNav: DashNav?
+    @Published private(set) var routeLine: MKPolyline?
     var currentLocation: CLLocation? { location }
     @Published private(set) var results: [MKMapItem] = []
     @Published private(set) var destination: MKMapItem?
@@ -179,6 +182,8 @@ final class NavigationEngine: ObservableObject {
         summary = ""
         lastSnapshot = nil
         state.update { $0.nav = nil }
+        liveNav = nil
+        routeLine = nil
     }
 
     func update(_ new: CLLocation) {
@@ -209,6 +214,7 @@ final class NavigationEngine: ObservableObject {
             }
             self.onLog?("Route \(DashRenderer.distanceText(route.distance)), \(Int(route.expectedTravelTime / 60)) min, \(route.steps.count) steps")
             self.route = route
+            self.routeLine = route.polyline
             self.stepIndex = 0
             self.summary = "\(DashRenderer.distanceText(route.distance)) · \(Int(route.expectedTravelTime / 60)) min"
             self.lastSnapshot = nil
@@ -246,6 +252,7 @@ final class NavigationEngine: ObservableObject {
                     ?? Self.maneuver(into: steps[stepIndex], outOf: steps[stepIndex + 1]),
             then: then)
         state.update { $0.nav = nav }
+        liveNav = nav
 
         let offCurrent = Self.distance(from: loc, to: steps[stepIndex]) > 60
         let offNext = arriving || Self.distance(from: loc, to: steps[stepIndex + 1]) > 60
@@ -315,7 +322,7 @@ final class NavigationEngine: ObservableObject {
                 UIColor.white.withAlphaComponent(0.9).setStroke()
                 path.stroke()
                 path.lineWidth = 7
-                UIColor(red: 0.26, green: 0.52, blue: 0.96, alpha: 1).setStroke()
+                UIColor(red: 0, green: 229 / 255, blue: 229 / 255, alpha: 1).setStroke()   // ScreenZT cyan
                 path.stroke()
             }
             let p = snapshot.point(for: rider)

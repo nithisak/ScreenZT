@@ -182,7 +182,7 @@ final class BridgeModel: ObservableObject {
         note("Disconnect requested", "app")
     }
 
-    private static func thermal() -> String {
+    static func thermal() -> String {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal: return "normal"
         case .fair: return "warm"
@@ -191,7 +191,7 @@ final class BridgeModel: ObservableObject {
         @unknown default: return "unknown"
         }
     }
-    private static func battery() -> String {
+    static func battery() -> String {
         let level = UIDevice.current.batteryLevel
         let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
         return level < 0 ? "?" : "\(Int(level * 100))%\(charging ? " charging" : "")"
@@ -205,46 +205,30 @@ final class BridgeModel: ObservableObject {
     }
 }
 
+enum AppTab: Hashable { case home, navigation, media, settings }
+
 struct ContentView: View {
     @StateObject private var model = BridgeModel()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var tab = AppTab.home
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    StatusCard(model: model, nav: model.nav)
-                    QuickToggles(model: model, nav: model.nav, music: model.music)
-                    NavigationPanel(nav: model.nav,
-                                    onNavigate: { model.navigate(to: $0) },
-                                    onStop: { model.stopNavigation() })
-                        .panel()
-                    MusicPanel(music: model.music).panel()
-                    Text("Ride parked when changing settings. ScreenZT does not modify the motorcycle and is not a certified navigation or safety system.")
-                        .font(.caption2).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(16)
-            }
-            .scrollDismissesKeyboard(.immediately)
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle("ScreenZT")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { LogsView(model: model) } label: { Image(systemName: "doc.text.magnifyingglass") }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink { SettingsView(model: model) } label: { Image(systemName: "gearshape") }
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
-                                                        to: nil, from: nil, for: nil)
-                    }
-                }
-            }
+        TabView(selection: $tab) {
+            NavigationStack { HomeView(model: model, nav: model.nav, music: model.music, tab: $tab) }
+                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tag(AppTab.home)
+            NavigationTab(model: model, nav: model.nav, music: model.music)
+                .tabItem { Label("Navigation", systemImage: "location.north.line.fill") }
+                .tag(AppTab.navigation)
+            MediaTab(music: model.music)
+                .tabItem { Label("Media", systemImage: "music.note") }
+                .tag(AppTab.media)
+            NavigationStack { SettingsView(model: model) }
+                .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+                .tag(AppTab.settings)
         }
+        .toolbarBackground(Theme.surface, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
         .onChange(of: scenePhase) { _, phase in
@@ -255,78 +239,15 @@ struct ContentView: View {
     }
 }
 
+/// ScreenZT palette: graphite / surface / cyan / teal / yellow / white.
 enum Theme {
-    static let background = Color(red: 0.04, green: 0.06, blue: 0.09)
-    static let panel = Color(red: 0.09, green: 0.12, blue: 0.17)
-    static let accent = Color(red: 0.20, green: 0.75, blue: 1.00)
-    static let good = Color(red: 0.30, green: 0.85, blue: 0.45)
-}
-
-struct StatusCard: View {
-    @ObservedObject var model: BridgeModel
-    /// Observed so "Stop everything" appears while navigating even when not connected.
-    @ObservedObject var nav: NavigationEngine
-
-    var body: some View {
-        let (icon, color, title, detail): (String, Color, String, String) = {
-            switch model.link {
-            case .off:
-                return (model.stopped ? "power.circle" : "bolt.horizontal.circle", .secondary,
-                        model.stopped ? "Everything stopped" : "Not connected",
-                        model.stopped ? "GPS and music are off — tap Connect to start again"
-                            : model.autoConnect ? "Auto-connect is on" : "Tap Connect when the bike is on")
-            case .searching:
-                return ("antenna.radiowaves.left.and.right", Theme.accent, "Looking for the bike…",
-                        "Bike on, pairing screen open, iPhone on the bike's Wi-Fi")
-            case .connected:
-                return ("checkmark.circle.fill", Theme.good, "Connected to dash",
-                        "You can lock the iPhone — the dash keeps updating")
-            }
-        }()
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle().fill(color.opacity(0.18)).frame(width: 56, height: 56)
-                    Image(systemName: icon)
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(color)
-                        .symbolEffect(.pulse, isActive: model.link == .searching)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.title3.bold())
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            Button {
-                if model.isRunning { model.disconnect() } else { model.connect() }
-            } label: {
-                Label(model.isRunning ? "Disconnect" : "Connect to dash",
-                      systemImage: model.isRunning ? "stop.fill" : "play.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(model.isRunning ? Color.red.opacity(0.8) : Theme.accent)
-
-            if model.isActive {
-                Button(role: .destructive) { model.stopEverything() } label: {
-                    Label("Stop everything", systemImage: "power")
-                        .font(.subheadline.bold())
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(colors: [color.opacity(0.22), Theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(color.opacity(0.35), lineWidth: 1))
-        .animation(.easeInOut, value: model.link)
-    }
+    static let background = Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255)   // #0B0D10
+    static let surface = Color(red: 21 / 255, green: 26 / 255, blue: 32 / 255)      // #151A20
+    static let panel = surface
+    static let accent = Color(red: 0, green: 229 / 255, blue: 229 / 255)             // #00E5E5
+    static let teal = Color(red: 0, green: 179 / 255, blue: 166 / 255)               // #00B3A6
+    static let yellow = Color(red: 1, green: 210 / 255, blue: 0)                     // #FFD200
+    static let good = Color(red: 0.25, green: 0.85, blue: 0.4)
 }
 
 /// One-tap switches for the things riders change most.

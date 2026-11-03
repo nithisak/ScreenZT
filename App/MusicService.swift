@@ -20,6 +20,12 @@ final class MusicService: ObservableObject {
     @Published private(set) var spotifyLinked = false
     @Published private(set) var spotifyConnected = false
     @Published private(set) var hasLyrics = false
+    @Published private(set) var lyricLines: [LyricLine] = []
+    @Published private(set) var duration: TimeInterval = 0
+    @Published private(set) var shuffle = false
+    @Published private(set) var repeatOn = false
+    private var position: TimeInterval = 0
+    private var positionAt = Date()
     @Published var showLyrics = UserDefaults.standard.object(forKey: "showLyrics") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showLyrics, forKey: "showLyrics"); refresh() }
     }
@@ -101,6 +107,20 @@ final class MusicService: ObservableObject {
         default: player.skipToPreviousItem()
         }
         refreshSoon()
+    }
+
+    /// Shuffle / repeat are only available through Spotify.
+    var canShuffle: Bool { source == .spotify }
+    func toggleShuffle() { spotify.setShuffle(!shuffle); refreshSoon() }
+    func toggleRepeat() { spotify.setRepeat(!repeatOn); refreshSoon() }
+
+    func elapsed(at now: Date) -> TimeInterval {
+        isPlaying ? position + now.timeIntervalSince(positionAt) : position
+    }
+
+    func currentLyric(at now: Date) -> String? {
+        let t = elapsed(at: now) + 0.3
+        return lyricLines.last(where: { $0.time <= t })?.text
     }
 
     private func refreshSoon() {
@@ -186,6 +206,16 @@ final class MusicService: ObservableObject {
         if artwork !== artworkImage?.cgImage { artworkImage = artwork.map { UIImage(cgImage: $0) } }
         let lines = showLyrics && !title.isEmpty ? lyrics.lines(title: title, artist: artist, duration: duration) : nil
         if (lines != nil) != hasLyrics { hasLyrics = lines != nil }
+        if (lines?.count ?? 0) != lyricLines.count || lines?.first?.text != lyricLines.first?.text {
+            lyricLines = lines ?? []
+        }
+        if abs(duration - self.duration) > 0.5 { self.duration = duration }
+        self.position = position
+        self.positionAt = at
+        let shuffling = source == .spotify && spotify.isShuffling
+        let repeating = source == .spotify && spotify.isRepeating
+        if shuffling != shuffle { shuffle = shuffling }
+        if repeating != repeatOn { repeatOn = repeating }
         let music = title.isEmpty ? nil
             : DashMusic(title: title, artist: artist, artwork: artwork, isPlaying: playing, duration: duration,
                         position: position, positionAt: at, lyrics: lines)
