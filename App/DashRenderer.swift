@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import UIKit
+import CoreImage.CIFilterBuiltins
 
 /// Draws the dash screen into each encoder frame: a music card on the left and a large
 /// map on the right with a floating turn banner and a trip pill.
@@ -179,78 +180,131 @@ enum DashRenderer {
 
     // MARK: - Side card
 
+    /// CarPlay-style Now Playing: blurred artwork fills the card, no (untappable) controls.
+    /// With lyrics: small artwork + title on top, the sung line large. Without: big artwork.
     private static func drawMusic(_ m: DashMusic, in rect: CGRect) {
-        let shape = UIBezierPath(roundedRect: rect, cornerRadius: min(rect.width, rect.height) * 0.09)
-        card.setFill(); shape.fill()
-        let pad = rect.width * 0.08
-        let inner = rect.insetBy(dx: pad, dy: pad)
-
+        let radius = min(rect.width, rect.height) * 0.09
+        let shape = UIBezierPath(roundedRect: rect, cornerRadius: radius)
         let now = Date()
         let lyric = currentLyric(m, at: now)
 
-        // Full-width artwork, cropped to fill (aspect-fill) so it never stretches; smaller with lyrics.
-        let art = inner.height * (lyric == nil ? 0.5 : 0.3)
-        let artRect = CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: art)
-        let artShape = UIBezierPath(roundedRect: artRect, cornerRadius: min(artRect.width, art) * 0.1)
-        if let artwork = m.artwork {
-            UIGraphicsGetCurrentContext()?.saveGState()
-            artShape.addClip()
-            let image = UIImage(cgImage: artwork)
-            image.draw(in: fill(image.size, in: artRect))
-            UIGraphicsGetCurrentContext()?.restoreGState()
-        } else {
-            raised.setFill(); artShape.fill()
-            symbol("music.note", in: artRect.insetBy(dx: art * 0.28, dy: art * 0.28), color: dim, weight: .regular)
+        // Background: blurred, darkened artwork (or the plain card colour).
+        UIGraphicsGetCurrentContext()?.saveGState()
+        shape.addClip()
+        card.setFill(); UIRectFill(rect)
+        if let artwork = m.artwork, let blurred = blurredArtwork(artwork) {
+            let image = UIImage(cgImage: blurred)
+            image.draw(in: fill(image.size, in: rect))
+            if let ctx = UIGraphicsGetCurrentContext(),
+               let shade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                      colors: [UIColor(white: 0, alpha: 0.30).cgColor,
+                                               UIColor(white: 0, alpha: 0.72).cgColor] as CFArray,
+                                      locations: [0, 1]) {
+                ctx.drawLinearGradient(shade, start: CGPoint(x: rect.midX, y: rect.minY),
+                                       end: CGPoint(x: rect.midX, y: rect.maxY), options: [])
+            }
         }
+        UIGraphicsGetCurrentContext()?.restoreGState()
+        UIColor(white: 1, alpha: 0.08).setStroke()
+        shape.lineWidth = 1
+        shape.stroke()
 
-        // Controls along the bottom (display only).
-        let ctlH = inner.height * 0.16
-        let ctl = CGRect(x: inner.minX, y: inner.maxY - ctlH, width: inner.width, height: ctlH)
-        let playW = ctl.width * 0.42
-        let play = CGRect(x: ctl.minX, y: ctl.minY, width: playW, height: ctlH)
-        raised.setFill()
-        UIBezierPath(roundedRect: play, cornerRadius: ctlH / 2).fill()
-        symbol(m.isPlaying ? "pause.fill" : "play.fill", in: play.insetBy(dx: playW * 0.3, dy: ctlH * 0.26),
-               color: .white, weight: .bold)
-        let rest = ctl.width - playW
-        symbol("backward.end.fill", in: CGRect(x: play.maxX + rest * 0.12, y: ctl.minY + ctlH * 0.26,
-                                               width: rest * 0.3, height: ctlH * 0.48), color: .white, weight: .bold)
-        symbol("forward.end.fill", in: CGRect(x: play.maxX + rest * 0.58, y: ctl.minY + ctlH * 0.26,
-                                              width: rest * 0.3, height: ctlH * 0.48), color: .white, weight: .bold)
+        let pad = rect.width * 0.08
+        let inner = rect.insetBy(dx: pad, dy: pad)
 
-        // Progress line above the controls.
-        let barY = ctl.minY - inner.height * 0.07
-        raised.setFill()
+        // Thin progress line along the bottom.
+        let barY = inner.maxY - 3
+        UIColor(white: 1, alpha: 0.22).setFill()
         UIBezierPath(roundedRect: CGRect(x: inner.minX, y: barY, width: inner.width, height: 3), cornerRadius: 1.5).fill()
         if let progress = m.progress(at: now) {
             UIColor.white.setFill()
-            UIBezierPath(roundedRect: CGRect(x: inner.minX, y: barY, width: inner.width * CGFloat(progress), height: 3),
-                         cornerRadius: 1.5).fill()
+            UIBezierPath(roundedRect: CGRect(x: inner.minX, y: barY, width: max(3, inner.width * CGFloat(progress)),
+                                             height: 3), cornerRadius: 1.5).fill()
         }
 
-        // Title and artist under the artwork.
         let titleFont = font(rect.height * 0.062, .bold)
-        let artistFont = font(rect.height * 0.048, .regular)
-        let titleY = artRect.maxY + inner.height * 0.04
-        let artistY = titleY + titleFont.lineHeight
-        text(m.title, CGRect(x: inner.minX, y: titleY, width: inner.width, height: titleFont.lineHeight + 2), font: titleFont)
-        text(m.artist, CGRect(x: inner.minX, y: artistY, width: inner.width, height: artistFont.lineHeight + 2),
-             font: artistFont, color: dim)
+        let artistFont = font(rect.height * 0.05, .medium)
+        let soft = UIColor(white: 1, alpha: 0.72)
 
-        // Synced lyrics: current line bright (up to 2 lines), next line dim.
-        guard let lyric else { return }
-        let top = artistY + artistFont.lineHeight + inner.height * 0.04
-        let bottom = barY - inner.height * 0.03
-        guard bottom > top else { return }
-        let lineFont = font(rect.height * 0.058, .semibold)
-        let nextFont = font(rect.height * 0.046, .medium)
-        let currentH = min(lineFont.lineHeight * 2 + 2, bottom - top - nextFont.lineHeight)
-        text(lyric.current.isEmpty ? "♪" : lyric.current, CGRect(x: inner.minX, y: top, width: inner.width, height: currentH),
-             font: lineFont, lines: 2)
-        if let next = lyric.next, !next.isEmpty {
-            text(next, CGRect(x: inner.minX, y: bottom - nextFont.lineHeight - 1, width: inner.width,
-                              height: nextFont.lineHeight + 2), font: nextFont, color: dim)
+        if let lyric {
+            // Header: thumbnail + title/artist.
+            let thumb = titleFont.lineHeight + artistFont.lineHeight
+            let thumbRect = CGRect(x: inner.minX, y: inner.minY, width: thumb, height: thumb)
+            drawArtwork(m.artwork, in: thumbRect, radius: thumb * 0.18)
+            let x = thumbRect.maxX + pad * 0.6
+            let w = inner.maxX - x
+            text(m.title, CGRect(x: x, y: inner.minY, width: w, height: titleFont.lineHeight + 2), font: titleFont)
+            text(m.artist, CGRect(x: x, y: inner.minY + titleFont.lineHeight, width: w, height: artistFont.lineHeight + 2),
+                 font: artistFont, color: soft)
+
+            // Lyrics: the sung line large (up to 3 lines), the next one dim beneath it.
+            let top = thumbRect.maxY + inner.height * 0.08
+            let bottom = barY - inner.height * 0.05
+            let lineFont = font(rect.height * 0.085, .bold)
+            let nextFont = font(rect.height * 0.062, .semibold)
+            let nextH = nextFont.lineHeight * 2 + 2
+            let currentH = max(lineFont.lineHeight, min(lineFont.lineHeight * 3 + 2, bottom - top - nextH))
+            text(lyric.current.isEmpty ? "♪" : lyric.current,
+                 CGRect(x: inner.minX, y: top, width: inner.width, height: currentH), font: lineFont, lines: 3)
+            if let next = lyric.next, !next.isEmpty {
+                let nextTop = top + measured(lyric.current.isEmpty ? "♪" : lyric.current, font: lineFont,
+                                             width: inner.width, maxHeight: currentH) + inner.height * 0.04
+                text(next, CGRect(x: inner.minX, y: nextTop, width: inner.width, height: min(nextH, bottom - nextTop)),
+                     font: nextFont, color: UIColor(white: 1, alpha: 0.45), lines: 2)
+            }
+        } else {
+            // Big centred artwork with title and artist under it.
+            let textH = titleFont.lineHeight + artistFont.lineHeight + inner.height * 0.06
+            let side = min(inner.width, barY - inner.minY - textH - inner.height * 0.06)
+            let artRect = CGRect(x: inner.midX - side / 2, y: inner.minY, width: side, height: side)
+            drawArtwork(m.artwork, in: artRect, radius: side * 0.08)
+            let titleY = artRect.maxY + inner.height * 0.05
+            text(m.title, CGRect(x: inner.minX, y: titleY, width: inner.width, height: titleFont.lineHeight + 2),
+                 font: titleFont, align: .center)
+            text(m.artist, CGRect(x: inner.minX, y: titleY + titleFont.lineHeight, width: inner.width,
+                                  height: artistFont.lineHeight + 2), font: artistFont, color: soft, align: .center)
         }
+    }
+
+    private static func drawArtwork(_ artwork: CGImage?, in rect: CGRect, radius: CGFloat) {
+        let shape = UIBezierPath(roundedRect: rect, cornerRadius: radius)
+        UIGraphicsGetCurrentContext()?.saveGState()
+        shape.addClip()
+        if let artwork {
+            let image = UIImage(cgImage: artwork)
+            image.draw(in: fill(image.size, in: rect))
+        } else {
+            raised.setFill(); UIRectFill(rect)
+            symbol("music.note", in: rect.insetBy(dx: rect.width * 0.28, dy: rect.height * 0.28), color: dim, weight: .regular)
+        }
+        UIGraphicsGetCurrentContext()?.restoreGState()
+    }
+
+    /// Height the text actually takes when wrapped into `width`.
+    private static func measured(_ string: String, font: UIFont, width: CGFloat, maxHeight: CGFloat) -> CGFloat {
+        let box = (string as NSString).boundingRect(with: CGSize(width: width, height: maxHeight),
+                                                    options: [.usesLineFragmentOrigin], attributes: [.font: font],
+                                                    context: nil)
+        return min(maxHeight, ceil(box.height))
+    }
+
+    // Blur is computed once per artwork; renderer calls all come from the encoder queue.
+    private static var blurSource: CGImage?
+    private static var blurResult: CGImage?
+    private static let blurContext = CIContext(options: [.useSoftwareRenderer: true])
+
+    private static func blurredArtwork(_ image: CGImage) -> CGImage? {
+        if image === blurSource { return blurResult }
+        blurSource = image
+        let source = CIImage(cgImage: image)
+        let filter = CIFilter.gaussianBlur()
+        filter.inputImage = source.clampedToExtent()
+        filter.radius = Float(max(image.width, image.height)) * 0.08
+        let saturate = CIFilter.colorControls()
+        saturate.inputImage = filter.outputImage
+        saturate.saturation = 1.3
+        blurResult = saturate.outputImage.flatMap { blurContext.createCGImage($0, from: source.extent) }
+        return blurResult
     }
 
     private static func currentLyric(_ m: DashMusic, at now: Date) -> (current: String, next: String?)? {
