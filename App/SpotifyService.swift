@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SpotifyiOS
+import UIKit
+
+/// Now playing, artwork and controls from the installed Spotify app via Spotify's App Remote SDK.
+/// Linking opens Spotify once to approve ScreenZT; Spotify then returns to screenzt://spotify-callback.
+final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerStateDelegate {
+    static let clientID = "eec46ed593274efca412e8571862005d"
+    static let redirect = URL(string: "screenzt://spotify-callback")!
+
+    var onChange: (() -> Void)?
+    var onLog: ((String) -> Void)?
+    private(set) var playerState: SPTAppRemotePlayerState?
+    private(set) var stateAt = Date()
+    private(set) var artwork: CGImage?
+    var isLinked: Bool { token != nil }
+    var isConnected: Bool { remote.isConnected }
+
+    private var artworkURI = ""
+    private var failureLogged = false
+    private var retry: Timer?
+    private var token: String? {
+        get { UserDefaults.standard.string(forKey: "spotifyToken") }
+        set { UserDefaults.standard.set(newValue, forKey: "spotifyToken") }
+    }
+    private lazy var remote: SPTAppRemote = {
+        let config = SPTConfiguration(clientID: Self.clientID, redirectURL: Self.redirect)
+        let remote = SPTAppRemote(configuration: config, logLevel: .error)
+        remote.delegate = self
+        return remote
+    }()
+
+    override init() {
+        super.init()
+        // Connecting only works while the Spotify app is running, so keep trying quietly.
+        retry = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.connectIfPossible() }
+    }
+
+    func link() {
+        remote.authorizeAndPlayURI("") { [weak self] canOpen in
+            if !canOpen { self?.onLog?("Spotify app is not installed") }
+        }
+    }
+
+    func unlink() {
+        token = nil
+        remote.disconnect()
+        playerState = nil
+        onLog?("Spotify unlinked")
+        onChange?()
+    }
+
+    /// Returns true when the URL was Spotify's authorization callback.
+    @discardableResult
+    func handle(_ url: URL) -> Bool {
+        guard url.scheme == Self.redirect.scheme else { return false }
+        let params = remote.authorizationParameters(from: url)
+        if let accessToken = params?[SPTAppRemoteAccessTokenKey] {
+            token = accessToken
+            failureLogged = false
+            onLog?("Spotify linked")
+            connectIfPossible()
+        } else if let error = params?[SPTAppRemoteErrorDescriptionKey] {
+            onLog?("Spotify link failed: \(error)")
+        }
+        return true
+    }
+
+    func connectIfPossible() {
+        guard let token, !remote.isConnected else { return }
+        remote.connectionParameters.accessToken = token
+        remote.connect()
+    }
+
+    func playPause() {
+        guard let state = playerState else { return }
+        if state.isPaused { remote.playerAPI?.resume(nil) } else { remote.playerAPI?.pause(nil) }
+    }
+    func next() { remote.playerAPI?.skip(toNext: nil) }
+    func previous() { remote.playerAPI?.skip(toPrevious: nil) }
+
+    // MARK: - SPTAppRemoteDelegate
+
+    func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
+        failureLogged = false
+        onLog?("Spotify connected")
+        appRemote.playerAPI?.delegate = self
+        appRemote.playerAPI?.subscribe(toPlayerState: { [weak self] _, error in
+            if let error { self?.onLog?("Spotify subscribe failed: \(error.localizedDescription)") }
+        })
+    }
+
+    func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
+        // Usually Spotify isn't running; an expired token also lands here (re-link in Settings).
+        if !failureLogged {
+            failureLogged = true
+            onLog?("Spotify not reachable (open Spotify, or re-link if this persists): \(error?.localizedDescription ?? "?")")
+        }
+    }
+
+    func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
+        playerState = nil
+        onLog?("Spotify disconnected")
+        onChange?()
+    }
+
+    // MARK: - SPTAppRemotePlayerStateDelegate
+
+    func playerStateDidChange(_ playerState: SPTAppRemotePlayerState) {
+        self.playerState = playerState
+        stateAt = Date()
+        let track = playerState.track
+        if track.uri != artworkURI {
+            artworkURI = track.uri
+            artwork = nil
+            remote.imageAPI?.fetchImage(forItem: track, with: CGSize(width: 240, height: 240)) { [weak self] image, _ in
+                self?.artwork = (image as? UIImage)?.cgImage
+                self?.onChange?()
+            }
+        }
+        onChange?()
+    }
+}

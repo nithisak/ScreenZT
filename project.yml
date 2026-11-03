@@ -10,6 +10,9 @@ packages:
   BigInt:
     url: https://github.com/attaswift/BigInt.git
     from: 5.7.0
+  SpotifyiOS:
+    url: https://github.com/spotify/ios-sdk.git
+    exactVersion: 5.0.1
 targets:
   RideScreenIOS:
     type: application
@@ -25,6 +28,8 @@ targets:
         CODE_SIGN_STYLE: Automatic
         ENABLE_USER_SCRIPT_SANDBOXING: 'YES'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Spotify's static ObjC SDK uses categories.
+        OTHER_LDFLAGS: -ObjC
     info:
       path: App/Info.plist
       properties:
@@ -32,6 +37,12 @@ targets:
         CFBundleShortVersionString: '1.0.0'
         CFBundleVersion: '2'
         UIFileSharingEnabled: true
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.ridescreen.poc.ios.spotify
+            CFBundleURLSchemes:
+              - screenzt
+        LSApplicationQueriesSchemes:
+          - spotify
         LSSupportsOpeningDocumentsInPlace: true
         NSCameraUsageDescription: 'Scan the EasyConn pairing QR code displayed by your motorcycle.'
         NSLocalNetworkUsageDescription: 'Connect to your own motorcycle dashboard over local Wi-Fi.'
@@ -52,6 +63,7 @@ targets:
     dependencies:
       - package: PXCWire
       - package: BigInt
+      - package: SpotifyiOS
 schemes:
   RideScreenIOS:
     build:

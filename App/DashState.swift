@@ -33,7 +33,18 @@ struct DashMusic {
     var artist: String
     var artwork: CGImage?
     var isPlaying: Bool
-    var progress: Double?
+    var duration: TimeInterval
+    /// Playback position as of `positionAt`; the renderer extrapolates so lyrics stay in sync.
+    var position: TimeInterval
+    var positionAt: Date
+    var lyrics: [LyricLine]?
+
+    func elapsed(at now: Date) -> TimeInterval {
+        isPlaying ? position + now.timeIntervalSince(positionAt) : position
+    }
+    func progress(at now: Date) -> Double? {
+        duration > 0 ? min(1, max(0, elapsed(at: now) / duration)) : nil
+    }
 }
 
 /// User-tuned placement of the picture on the dash; offsets are fractions of the frame.

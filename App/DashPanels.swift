@@ -84,36 +84,67 @@ struct MusicPanel: View {
     @ObservedObject var music: MusicService
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("Music", systemImage: "music.note").font(.headline)
                 Spacer()
                 if music.source != .none {
-                    Text(music.source.rawValue).font(.caption2).foregroundStyle(.secondary)
+                    Text(music.source.rawValue)
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Color.white.opacity(0.08), in: Capsule())
                 }
             }
-            if music.title.isEmpty {
-                Text("Play something and it shows on the dash.").font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                Text(music.title).font(.subheadline.bold()).lineLimit(1)
-                if !music.artist.isEmpty {
-                    Text(music.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 14) {
+                Group {
+                    if let art = music.artworkImage {
+                        Image(uiImage: art).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "music.note").font(.title2).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.white.opacity(0.06))
+                    }
                 }
-                HStack(spacing: 36) {
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(music.title.isEmpty ? "Nothing playing" : music.title)
+                        .font(.subheadline.bold()).lineLimit(1)
+                    Text(music.title.isEmpty ? "Play music and it shows on the dash" : music.artist)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if music.showLyrics && !music.title.isEmpty {
+                        Label(music.hasLyrics ? "Lyrics on the dash" : "No synced lyrics for this song",
+                              systemImage: "quote.bubble")
+                            .font(.caption2).foregroundStyle(music.hasLyrics ? Theme.good : .secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            if !music.title.isEmpty {
+                HStack(spacing: 44) {
                     Button { music.previous() } label: { Image(systemName: "backward.fill") }
                     Button { music.playPause() } label: {
-                        Image(systemName: music.isPlaying ? "pause.fill" : "play.fill")
+                        Image(systemName: music.isPlaying ? "pause.circle.fill" : "play.circle.fill").font(.largeTitle)
                     }
                     Button { music.next() } label: { Image(systemName: "forward.fill") }
                 }
                 .font(.title2)
                 .frame(maxWidth: .infinity)
             }
-            if music.access != .authorized && music.source != .system {
-                Button("Allow Apple Music access") { music.requestAccess() }
-                    .buttonStyle(.bordered)
-                    .font(.caption)
+            HStack(spacing: 10) {
+                if !music.spotifyLinked {
+                    Button { music.spotify.link() } label: { Label("Link Spotify", systemImage: "link") }
+                        .buttonStyle(.bordered)
+                        .tint(Color(red: 0.12, green: 0.84, blue: 0.38))
+                } else if !music.spotifyConnected {
+                    Label("Spotify linked — open Spotify to connect", systemImage: "info.circle")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                if music.access != .authorized {
+                    Button("Allow Apple Music") { music.requestAccess() }.buttonStyle(.bordered)
+                }
             }
+            .font(.caption)
         }
     }
 }

@@ -194,6 +194,7 @@ struct ContentView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     StatusCard(model: model)
+                    QuickToggles(model: model, nav: model.nav, music: model.music)
                     NavigationPanel(nav: model.nav,
                                     onNavigate: { model.navigate(to: $0) },
                                     onRecent: { model.navigate(to: $0) },
@@ -227,7 +228,11 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
-        .onChange(of: scenePhase) { _, phase in model.note("App phase: \(phase)", "app") }
+        .onChange(of: scenePhase) { _, phase in
+            model.note("App phase: \(phase)", "app")
+            if phase == .active { model.music.spotify.connectIfPossible() }
+        }
+        .onOpenURL { url in model.music.spotify.handle(url) }
     }
 }
 
@@ -255,26 +260,72 @@ struct StatusCard: View {
                         "You can lock the iPhone — the dash keeps updating")
             }
         }()
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(color)
-                .symbolEffect(.pulse, isActive: model.link == .searching)
-                .frame(width: 48)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(color.opacity(0.18)).frame(width: 56, height: 56)
+                    Image(systemName: icon)
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(color)
+                        .symbolEffect(.pulse, isActive: model.link == .searching)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.title3.bold())
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 8)
-            if model.isRunning {
-                Button("Stop", role: .destructive) { model.disconnect() }
-                    .buttonStyle(.bordered)
-            } else {
-                Button("Connect") { model.connect() }
-                    .buttonStyle(.borderedProminent)
+            Button {
+                if model.isRunning { model.disconnect() } else { model.connect() }
+            } label: {
+                Label(model.isRunning ? "Disconnect" : "Connect to dash",
+                      systemImage: model.isRunning ? "stop.fill" : "play.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(model.isRunning ? Color.red.opacity(0.8) : Theme.accent)
         }
-        .panel()
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(colors: [color.opacity(0.22), Theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(color.opacity(0.35), lineWidth: 1))
+        .animation(.easeInOut, value: model.link)
+    }
+}
+
+/// One-tap switches for the things riders change most.
+struct QuickToggles: View {
+    @ObservedObject var model: BridgeModel
+    @ObservedObject var nav: NavigationEngine
+    @ObservedObject var music: MusicService
+
+    var body: some View {
+        HStack(spacing: 10) {
+            chip("Lyrics", icon: "quote.bubble.fill", on: music.showLyrics) { music.showLyrics.toggle() }
+            chip(nav.mapMode == .tilted3D ? "3D map" : "2D map", icon: "map.fill", on: nav.mapMode == .tilted3D) {
+                nav.mapMode = nav.mapMode == .tilted3D ? .headingUp : .tilted3D
+            }
+            chip("Auto", icon: "arrow.triangle.2.circlepath", on: model.autoConnect) { model.autoConnect.toggle() }
+        }
+    }
+
+    private func chip(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.title3)
+                Text(title).font(.caption.bold())
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .foregroundStyle(on ? Color.black : Color.primary)
+            .background(on ? Theme.accent : Theme.panel, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .animation(.easeInOut(duration: 0.15), value: on)
     }
 }
 

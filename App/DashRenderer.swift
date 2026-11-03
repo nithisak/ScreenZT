@@ -185,9 +185,11 @@ enum DashRenderer {
         let pad = rect.width * 0.08
         let inner = rect.insetBy(dx: pad, dy: pad)
 
-        // Artwork on top.
-        // Full-width artwork, cropped to fill (aspect-fill) so it never stretches.
-        let art = inner.height * 0.5
+        let now = Date()
+        let lyric = currentLyric(m, at: now)
+
+        // Full-width artwork, cropped to fill (aspect-fill) so it never stretches; smaller with lyrics.
+        let art = inner.height * (lyric == nil ? 0.5 : 0.3)
         let artRect = CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: art)
         let artShape = UIBezierPath(roundedRect: artRect, cornerRadius: min(artRect.width, art) * 0.1)
         if let artwork = m.artwork {
@@ -220,20 +222,44 @@ enum DashRenderer {
         let barY = ctl.minY - inner.height * 0.07
         raised.setFill()
         UIBezierPath(roundedRect: CGRect(x: inner.minX, y: barY, width: inner.width, height: 3), cornerRadius: 1.5).fill()
-        if let progress = m.progress {
+        if let progress = m.progress(at: now) {
             UIColor.white.setFill()
             UIBezierPath(roundedRect: CGRect(x: inner.minX, y: barY, width: inner.width * CGFloat(progress), height: 3),
                          cornerRadius: 1.5).fill()
         }
 
-        // Title and artist between artwork and progress.
-        let titleFont = font(rect.height * 0.065, .bold)
-        let artistFont = font(rect.height * 0.05, .regular)
-        let artistY = barY - inner.height * 0.04 - artistFont.lineHeight
-        let titleY = artistY - titleFont.lineHeight
+        // Title and artist under the artwork.
+        let titleFont = font(rect.height * 0.062, .bold)
+        let artistFont = font(rect.height * 0.048, .regular)
+        let titleY = artRect.maxY + inner.height * 0.04
+        let artistY = titleY + titleFont.lineHeight
         text(m.title, CGRect(x: inner.minX, y: titleY, width: inner.width, height: titleFont.lineHeight + 2), font: titleFont)
         text(m.artist, CGRect(x: inner.minX, y: artistY, width: inner.width, height: artistFont.lineHeight + 2),
              font: artistFont, color: dim)
+
+        // Synced lyrics: current line bright (up to 2 lines), next line dim.
+        guard let lyric else { return }
+        let top = artistY + artistFont.lineHeight + inner.height * 0.04
+        let bottom = barY - inner.height * 0.03
+        guard bottom > top else { return }
+        let lineFont = font(rect.height * 0.058, .semibold)
+        let nextFont = font(rect.height * 0.046, .medium)
+        let currentH = min(lineFont.lineHeight * 2 + 2, bottom - top - nextFont.lineHeight)
+        text(lyric.current.isEmpty ? "♪" : lyric.current, CGRect(x: inner.minX, y: top, width: inner.width, height: currentH),
+             font: lineFont, lines: 2)
+        if let next = lyric.next, !next.isEmpty {
+            text(next, CGRect(x: inner.minX, y: bottom - nextFont.lineHeight - 1, width: inner.width,
+                              height: nextFont.lineHeight + 2), font: nextFont, color: dim)
+        }
+    }
+
+    private static func currentLyric(_ m: DashMusic, at now: Date) -> (current: String, next: String?)? {
+        guard let lines = m.lyrics, !lines.isEmpty else { return nil }
+        let t = m.elapsed(at: now) + 0.3
+        guard let index = lines.lastIndex(where: { $0.time <= t }) else {
+            return ("♪", lines.first?.text)
+        }
+        return (lines[index].text, index + 1 < lines.count ? lines[index + 1].text : nil)
     }
 
     private static func drawClock(in rect: CGRect) {
@@ -264,10 +290,10 @@ enum DashRenderer {
     }
 
     private static func text(_ string: String, _ rect: CGRect, font: UIFont, color: UIColor = .white,
-                             align: NSTextAlignment = .left) {
+                             align: NSTextAlignment = .left, lines: Int = 1) {
         let style = NSMutableParagraphStyle()
         style.alignment = align
-        style.lineBreakMode = .byTruncatingTail
+        style.lineBreakMode = lines > 1 ? .byWordWrapping : .byTruncatingTail
         (string as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                                   attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style],
                                   context: nil)

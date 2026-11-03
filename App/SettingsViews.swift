@@ -53,6 +53,8 @@ struct SettingsView: View {
                 Text("With a free Apple ID iOS won't let apps join Wi-Fi themselves, so the button copies the password and opens Wi-Fi settings. Join once — iOS remembers the bike and reconnects on its own.")
             }
 
+            MusicSettings(music: model.music)
+
             Section {
                 MapModePicker(nav: model.nav)
             } header: {
@@ -92,6 +94,27 @@ struct SettingsView: View {
     private static var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
+    }
+}
+
+private struct MusicSettings: View {
+    @ObservedObject var music: MusicService
+
+    var body: some View {
+        Section {
+            Toggle("Show lyrics on the dash", isOn: $music.showLyrics)
+            if music.spotifyLinked {
+                LabeledContent("Spotify", value: music.spotifyConnected ? "Connected" : "Linked — open Spotify")
+                Button("Re-link Spotify") { music.spotify.link() }
+                Button("Unlink Spotify", role: .destructive) { music.spotify.unlink() }
+            } else {
+                Button { music.spotify.link() } label: { Label("Link Spotify", systemImage: "link") }
+            }
+        } header: {
+            Text("Music")
+        } footer: {
+            Text("Shows Spotify (once linked) or Apple Music. YouTube and other apps don't share what's playing on iOS. Lyrics come from lrclib.net and aren't available for every song — glance, don't read, while riding.")
+        }
     }
 }
 
