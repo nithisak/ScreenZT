@@ -25,7 +25,7 @@ streaming. It does not modify the bike's ECU, firmware, or original instrument c
 
 - ✅ `Core` Swift package: four local tests passed on Linux Swift 6.2.1.
 - 🟡 Native iOS code authored, **not compiled using Xcode in this environment**.
-- ⬜ CI macOS simulator compilation: must run GitHub Actions on your repository.
+- ⬜ CI macOS compilation: must run GitHub Actions on your repository.
 - ⬜ Actual iPhone → Zontes 150X handshake: untested.
 - ⬜ Actual bike H.264 output: untested.
 - ⬜ Locked-screen use: not expected with this foreground-only implementation.
@@ -36,9 +36,9 @@ streaming. It does not modify the bike's ECU, firmware, or original instrument c
 2. Create a private GitHub repository; upload **all files** keeping `.github/workflows` intact.
 3. Go to **Actions → Build ScreenZT → Run workflow**.
 4. CI installs XcodeGen on a GitHub-hosted macOS runner, generates the Xcode project,
-   executes the pure Swift tests and attempts an **unsigned iOS Simulator build**.
-5. If the build succeeds, download the `ScreenZT-simulator-app` artifact.
-   This is **NOT an iPhone-installable IPA**.
+   executes the pure Swift tests and makes an **unsigned iPhone build** (device only — on a
+   private repository macOS minutes count 10x, so there is no separate simulator build).
+5. If the build succeeds, download the `ScreenZT-iphone-ipa` artifact (see below).
 6. To sign, distribute and install on a physical iPhone for actual vehicle tests,
    set up Apple Developer signing and a macOS Xcode build environment (owned/rented
    or suitable cloud signing service). Provisioning and certificates are not included.
@@ -67,7 +67,8 @@ swift test
 ```
 
 You can edit the iOS Swift files on Windows, but full iOS SDK compilation requires
-Xcode on macOS. Simulator runs cannot test motorcycle Wi-Fi or hardware reliably.
+Xcode on macOS. Without the bike, use Settings → Testing without riding (simulated ride,
+locked-phone map, on-phone dash preview).
 
 ## How to run on an actual bike (only once device signing is configured)
 
