@@ -60,12 +60,15 @@ final class H264TestEncoder {
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ProfileLevel,
                              value: kVTProfileLevel_H264_Baseline_AutoLevel)
+        // The map now moves every frame; 1.2 Mbps broke it into blocks. The bike's Wi-Fi
+        // link is local and fast, so give the encoder room.
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AverageBitRate,
-                             value: NSNumber(value: 1_200_000))
+                             value: NSNumber(value: 3_500_000))
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ExpectedFrameRate,
                              value: NSNumber(value: 10))
+        // A keyframe every ~2 s instead of every second: fewer big frames, steadier quality.
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
-                             value: NSNumber(value: 10))
+                             value: NSNumber(value: 20))
         guard VTCompressionSessionPrepareToEncodeFrames(newSession) == noErr else {
             VTCompressionSessionInvalidate(newSession)
             throw EncoderError.prepare

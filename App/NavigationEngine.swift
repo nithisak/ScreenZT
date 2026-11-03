@@ -252,7 +252,11 @@ final class NavigationEngine: ObservableObject {
         state.update { $0.speedKmh = kmh < 3 ? 0 : kmh }
         if route != nil { advance(new) } else if destination != nil { requestRoute() }
         fix = (new, Date())
-        targetHeading = mapHeading(new, speedKmh: kmh)
+        // Ignore GPS course wobble of a few degrees, so the map doesn't keep turning slightly.
+        let heading = mapHeading(new, speedKmh: kmh)
+        var change = (heading - targetHeading).truncatingRemainder(dividingBy: 360)
+        if change > 180 { change -= 360 } else if change < -180 { change += 360 }
+        if abs(change) > 4 { targetHeading = heading }
         startFrames()
         refreshMap(new)
     }
@@ -519,10 +523,10 @@ final class NavigationEngine: ObservableObject {
         let background = UIApplication.shared.applicationState == .background
         let loc = fix.location
         let speed = max(0, loc.speed)
-        // Match the stream's rate (CarbitBridge): 5 fps near turns and fast, 2.5 fps riding
-        // slowly or parked, at most 3 fps locked, and half that in power saver.
+        // 5 fps whenever moving (the timer's rate), 2 fps parked, at most 3 fps locked,
+        // and half that in power saver.
         let nearTurn = (liveNav?.distanceToTurn ?? .greatestFiniteMagnitude) < 400
-        var gap = nearTurn || speed * 3.6 > 30 ? 0.2 : 0.4
+        var gap = nearTurn || speed * 3.6 > 5 ? 0.2 : 0.5
         if background { gap = max(gap, 0.33) }
         if snap.powerSaver { gap *= 2 }
         if Date().timeIntervalSince(lastFrameAt) < gap - 0.05 { return }
@@ -535,7 +539,9 @@ final class NavigationEngine: ObservableObject {
             target = MKMapPoint(Self.offset(loc.coordinate, meters: speed * dt, bearing: loc.course))
         }
         let headingTarget = mapMode == .northUp ? 0 : targetHeading
-        let metersTarget = cameraDistance(speedKmh: speed * 3.6, tilted: false) * metersPerDistance
+        // Zoom in 50 m steps: a scale that creeps every frame defeats the video encoder's
+        // motion search and the picture breaks up into blocks.
+        let metersTarget = (cameraDistance(speedKmh: speed * 3.6, tilted: false) / 50).rounded() * 50 * metersPerDistance
         let goal = (point: target, heading: headingTarget, meters: metersTarget)
         var s = shown ?? goal
         if s.point.distance(to: target) > 200 {
@@ -544,8 +550,10 @@ final class NavigationEngine: ObservableObject {
             s.point = MKMapPoint(x: s.point.x + (target.x - s.point.x) * 0.5, y: s.point.y + (target.y - s.point.y) * 0.5)
             var turn = (headingTarget - s.heading).truncatingRemainder(dividingBy: 360)
             if turn > 180 { turn -= 360 } else if turn < -180 { turn += 360 }
-            s.heading = (s.heading + turn * 0.3 + 360).truncatingRemainder(dividingBy: 360)
-            s.meters += (metersTarget - s.meters) * 0.15
+            // Settle exactly on the target so a straight road is pure sliding, which the
+            // encoder handles cleanly; rotation and zoom are the costly changes.
+            s.heading = abs(turn) < 0.5 ? headingTarget : (s.heading + turn * 0.3 + 360).truncatingRemainder(dividingBy: 360)
+            s.meters = abs(metersTarget - s.meters) < 2 ? metersTarget : s.meters + (metersTarget - s.meters) * 0.15
         }
         shown = s
         // Parked and nothing changed: keep the frame already on the dash.

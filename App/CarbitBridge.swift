@@ -386,8 +386,9 @@ final class CarbitBridge {
                             return min(10, (nearTurn ? 3 : 5) * saver)
                         }
                         let speed = s.speedKmh ?? 0
-                        // ~10 fps near turns and on fast roads, 5 fps riding, 2.5 fps parked.
-                        let base = nearTurn || speed > 60 ? 1 : s.nav != nil || speed > 5 ? 2 : 4
+                        // Full rate (~10 fps) whenever navigating or moving; 5 fps looked
+                        // choppy on the bike. ~3 fps parked with nothing moving.
+                        let base = nearTurn || s.nav != nil || speed > 5 ? 1 : 3
                         return min(10, base * saver)
                     }
                 }
