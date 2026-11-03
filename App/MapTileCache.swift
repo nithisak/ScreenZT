@@ -10,7 +10,7 @@ import UIKit
 final class MapTileCache {
     struct Key: Hashable {
         let x: Int, y: Int, dark: Bool
-        var file: String { "v3-z\(MapTileCache.zoom)-\(x)-\(y)-\(dark ? "d" : "l").jpg" }
+        var file: String { "v4-z\(MapTileCache.zoom)-\(x)-\(y)-\(dark ? "d" : "l").jpg" }
     }
 
     /// The dash map look, shared by live snapshots and cached tiles: muted colours so the
@@ -108,10 +108,11 @@ final class MapTileCache {
         options.scale = 1
         Self.style(options, dark: key.dark)
         let url = dir.appendingPathComponent(key.file)
+        let corners = (MKMapPoint(x: Double(key.x) * t, y: Double(key.y) * t).coordinate,
+                       MKMapPoint(x: Double(key.x + 1) * t, y: Double(key.y + 1) * t).coordinate)
         MKMapSnapshotter(options: options).start(with: .global(qos: .utility)) { [weak self] snapshot, error in
-            let middle = snapshot?.image.cgImage?.cropping(to: CGRect(x: margin, y: margin,
-                                                                      width: Self.tilePixels, height: Self.tilePixels))
-            let ok = middle.flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.75) }
+            let ok = snapshot.flatMap { Self.tileImage(from: $0, nw: corners.0, se: corners.1) }
+                .flatMap { $0.jpegData(compressionQuality: 0.75) }
                 .map { (try? $0.write(to: url)) != nil } ?? false
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -150,6 +151,29 @@ final class MapTileCache {
                 }
                 self.pump()
             }
+        }
+    }
+
+    /// The tile's own square cut out of a snapshot rendered with a margin. The snapshotter
+    /// may not place the requested area exactly where the margin arithmetic says (build 22's
+    /// tiles came out shifted, so the map pieces didn't line up), so the cut is located from
+    /// the snapshot's own coordinate mapping and redrawn at exactly tilePixels square.
+    private static func tileImage(from snapshot: MKMapSnapshotter.Snapshot,
+                                  nw: CLLocationCoordinate2D, se: CLLocationCoordinate2D) -> UIImage? {
+        let a = snapshot.point(for: nw), b = snapshot.point(for: se)
+        let cut = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+        let image = snapshot.image
+        guard cut.width > 8, cut.height > 8, CGRect(origin: .zero, size: image.size).insetBy(dx: -1, dy: -1).contains(cut)
+        else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let size = CGSize(width: tilePixels, height: tilePixels)
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            // Place the snapshot so that `cut` fills the output exactly.
+            let sx = size.width / cut.width, sy = size.height / cut.height
+            image.draw(in: CGRect(x: -cut.minX * sx, y: -cut.minY * sy,
+                                  width: image.size.width * sx, height: image.size.height * sy))
         }
     }
 
