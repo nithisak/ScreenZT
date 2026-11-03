@@ -4,8 +4,16 @@ import UIKit
 
 /// Apple Maps search, routing and turn-by-turn progress, published to the dash via DashState.
 /// MKRoute.Step has no maneuver type, so turn arrows are derived from the route geometry.
+struct RecentPlace: Codable, Hashable {
+    var name: String
+    var subtitle: String
+    var latitude: Double
+    var longitude: Double
+}
+
 final class NavigationEngine: ObservableObject {
     @Published var query = ""
+    @Published private(set) var recents: [RecentPlace] = NavigationEngine.loadRecents()
     @Published private(set) var results: [MKMapItem] = []
     @Published private(set) var destination: MKMapItem?
     @Published private(set) var summary = ""
@@ -42,7 +50,21 @@ final class NavigationEngine: ObservableObject {
         }
     }
 
+    func navigate(to recent: RecentPlace) {
+        let item = MKMapItem(placemark: MKPlacemark(coordinate:
+            CLLocationCoordinate2D(latitude: recent.latitude, longitude: recent.longitude)))
+        item.name = recent.name
+        navigate(to: item)
+    }
+
+    func removeRecent(_ recent: RecentPlace) {
+        recents.removeAll { $0 == recent }
+        Self.saveRecents(recents)
+    }
+
     func navigate(to item: MKMapItem) {
+        remember(item)
+        onLog?("Navigate to \(item.name ?? "destination")")
         destination = item
         results = []
         route = nil
@@ -51,7 +73,28 @@ final class NavigationEngine: ObservableObject {
         requestRoute()
     }
 
+    private func remember(_ item: MKMapItem) {
+        let c = item.placemark.coordinate
+        let place = RecentPlace(name: item.name ?? "Place", subtitle: item.placemark.title ?? "",
+                                latitude: c.latitude, longitude: c.longitude)
+        recents.removeAll { $0.name == place.name && abs($0.latitude - c.latitude) < 0.0005
+                            && abs($0.longitude - c.longitude) < 0.0005 }
+        recents.insert(place, at: 0)
+        if recents.count > 8 { recents.removeLast(recents.count - 8) }
+        Self.saveRecents(recents)
+    }
+
+    private static let recentsKey = "recentPlaces"
+    private static func loadRecents() -> [RecentPlace] {
+        UserDefaults.standard.data(forKey: recentsKey)
+            .flatMap { try? JSONDecoder().decode([RecentPlace].self, from: $0) } ?? []
+    }
+    private static func saveRecents(_ places: [RecentPlace]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(places), forKey: recentsKey)
+    }
+
     func stop() {
+        if destination != nil { onLog?("Navigation stopped") }
         destination = nil
         route = nil
         summary = ""
@@ -82,8 +125,10 @@ final class NavigationEngine: ObservableObject {
             guard self.destination != nil else { return }
             guard let route = response?.routes.first else {
                 self.summary = "No route: \(error?.localizedDescription ?? "unknown error")"
+                self.onLog?(self.summary)
                 return
             }
+            self.onLog?("Route \(DashRenderer.distanceText(route.distance)), \(Int(route.expectedTravelTime / 60)) min, \(route.steps.count) steps")
             self.route = route
             self.stepIndex = 0
             self.summary = "\(DashRenderer.distanceText(route.distance)) · \(Int(route.expectedTravelTime / 60)) min"
@@ -137,7 +182,9 @@ final class NavigationEngine: ObservableObject {
     private func refreshMap(_ loc: CLLocation) {
         let snap = state.snapshot
         guard !snapshotting else { return }
-        if let last = lastSnapshot, Date().timeIntervalSince(last.time) < 1.5,
+        // Refresh often only when moving quickly; parked or slow riding needs far fewer snapshots.
+        let interval: TimeInterval = max(0, loc.speed) * 3.6 > 15 ? 1.5 : 4
+        if let last = lastSnapshot, Date().timeIntervalSince(last.time) < interval,
            loc.distance(from: last.location) < 15 { return }
         snapshotting = true
         lastSnapshot = (Date(), loc)

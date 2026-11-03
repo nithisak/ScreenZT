@@ -27,15 +27,17 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: RideScreen iOS PoC
-        CFBundleShortVersionString: '0.1.0'
-        CFBundleVersion: '1'
+        CFBundleDisplayName: RideScreen
+        CFBundleShortVersionString: '1.0.0'
+        CFBundleVersion: '2'
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         NSCameraUsageDescription: 'Scan the EasyConn pairing QR code displayed by your motorcycle.'
         NSLocalNetworkUsageDescription: 'Connect to your own motorcycle dashboard over local Wi-Fi.'
         NSBonjourServices:
           - _EasyConn._tcp
         NSAppleMusicUsageDescription: 'Show the song that is playing on your motorcycle dash.'
-        NSLocationWhenInUseUsageDescription: 'Keeps the bike display streaming while RideScreen is in the background or the screen is locked.'
+        NSLocationWhenInUseUsageDescription: 'Shows the map and turn-by-turn directions on your motorcycle dash, and keeps it updating while the iPhone is locked.'
         UIBackgroundModes:
           - location
         UIRequiresPersistentWiFi: true

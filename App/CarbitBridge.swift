@@ -10,6 +10,9 @@ final class CarbitBridge {
     var event: ((String) -> Void)?
     /// Content for the video stream; without it the built-in test card is sent.
     var dashState: DashState?
+    /// True while the dash holds a PXC control/data link (called on the bridge queue).
+    var onLink: ((Bool) -> Void)?
+    private var linked = false
     private let queue = DispatchQueue(label: "ridescreen.network")
     private var listeners: [NWListener] = []
     private var connections: [ObjectIdentifier: Client] = [:]
@@ -213,7 +216,15 @@ final class CarbitBridge {
         }
     }
 
+    private func updateLink() {
+        let now = carCtrl != nil || carData != nil
+        guard now != linked else { return }
+        linked = now
+        onLink?(now)
+    }
+
     private func handlePXC(_ frame: PXCFrame, on connection: NWConnection) {
+        defer { updateLink() }
         let cmd = frame.command
         switch cmd {
         case BikeCommands.carCtrl:
@@ -362,6 +373,11 @@ final class CarbitBridge {
                 }
                 if let dash = dashState {
                     source.draw = { ctx, w, h in DashRenderer.draw(dash.snapshot, in: ctx, width: w, height: h) }
+                    // Full rate only while navigating or moving; the dash barely changes otherwise.
+                    source.frameInterval = {
+                        let s = dash.snapshot
+                        return s.nav != nil || (s.speedKmh ?? 0) > 5 ? 1 : 3
+                    }
                 }
                 source.onLog = { [weak self] msg in
                     self?.queue.async { [weak self] in self?.report(msg) }
@@ -440,6 +456,7 @@ final class CarbitBridge {
         }
         if carCtrl === client.connection { carCtrl = nil; report("CAR_CTRL link closed") }
         waiters.removeAll { $0 === client.connection }
+        updateLink()
     }
     private func stopInternal() {
         isRunning = false
@@ -452,6 +469,7 @@ final class CarbitBridge {
         for c in connections.values { c.connection.cancel() }
         connections.removeAll()
         carData = nil; carCtrl = nil
+        updateLink()
         frames.removeAll(); waiters.removeAll()
         encoder?.stop(); encoder = nil
         stallTimer?.cancel(); stallTimer = nil

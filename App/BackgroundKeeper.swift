@@ -28,6 +28,12 @@ final class BackgroundKeeper: NSObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
     }
 
+    /// Full GPS accuracy only while navigating; otherwise a cheaper mode that still moves the map.
+    func setPrecise(_ precise: Bool) {
+        manager.desiredAccuracy = precise ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyNearestTenMeters
+        manager.distanceFilter = precise ? 5 : 15
+    }
+
     func stop() {
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false

@@ -4,12 +4,18 @@ import MapKit
 import PXCWire
 
 final class BridgeModel: ObservableObject {
+    enum Link { case off, searching, connected }
+
     @Published var qrInput = ""
     @Published var manualHost = UserDefaults.standard.string(forKey: "manualHost") ?? "" {
         didSet { UserDefaults.standard.set(manualHost, forKey: "manualHost") }
     }
     @Published var autoConnect = UserDefaults.standard.bool(forKey: "autoConnect") {
         didSet { UserDefaults.standard.set(autoConnect, forKey: "autoConnect"); updateKeeper() }
+    }
+    /// Off by default: a lit iPhone screen is the biggest source of heat and battery drain.
+    @Published var keepScreenOn = UserDefaults.standard.bool(forKey: "keepScreenOn") {
+        didSet { UserDefaults.standard.set(keepScreenOn, forKey: "keepScreenOn"); updateIdleTimer() }
     }
     @Published var layout = DashLayout.load() {
         didSet { layout.save(); let value = layout; dash.update { $0.layout = value } }
@@ -19,14 +25,18 @@ final class BridgeModel: ObservableObject {
     }
     @Published var pairing: BikePairing?
     @Published var logLines: [String] = []
-    @Published var status = "Not connected"
-    @Published var wifiStatus = "Not joined"
+    @Published var pairingStatus = ""
+    @Published var wifiStatus = ""
     @Published private(set) var isRunning = false
+    @Published private(set) var linked = false
+    var link: Link { !isRunning ? .off : linked ? .connected : .searching }
+
     let dash: DashState
     let nav: NavigationEngine
     let music: MusicService
     private let bridge = CarbitBridge()
     private let keeper = BackgroundKeeper()
+    private var statusTimer: Timer?
 
     init() {
         let state = DashState()
@@ -35,13 +45,34 @@ final class BridgeModel: ObservableObject {
         music = MusicService(state: state)
         bridge.dashState = state
         bridge.event = { [weak self] text in
-            DispatchQueue.main.async { [weak self] in self?.note(text) }
+            DispatchQueue.main.async { [weak self] in self?.note(text, "dash") }
+        }
+        bridge.onLink = { [weak self] up in
+            DispatchQueue.main.async { [weak self] in
+                self?.linked = up
+                self?.note(up ? "Dash connected" : "Dash disconnected", "dash")
+            }
         }
         keeper.onLog = { [weak self] text in
-            DispatchQueue.main.async { [weak self] in self?.note(text) }
+            DispatchQueue.main.async { [weak self] in self?.note(text, "location") }
         }
         keeper.onLocation = { [weak self] location in self?.nav.update(location) }
-        nav.onLog = { [weak self] text in self?.note(text) }
+        nav.onLog = { [weak self] text in self?.note(text, "nav") }
+        music.onLog = { [weak self] text in self?.note(text, "music") }
+
+        let info = Bundle.main.infoDictionary
+        note("RideScreen \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?")) · "
+             + "iOS \(UIDevice.current.systemVersion) · \(Self.deviceModel())", "app")
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.note("Thermal state: \(Self.thermal())", "system")
+        }
+        // Battery and heat every minute while connected, to correlate with riding.
+        statusTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            guard let self, self.isRunning else { return }
+            self.note("Battery \(Self.battery()) · thermal \(Self.thermal())", "system")
+        }
         if autoConnect {
             DispatchQueue.main.async { [weak self] in self?.connect() }
         }
@@ -50,186 +81,177 @@ final class BridgeModel: ObservableObject {
     /// Location keeps the app alive in the background, so run it only while something needs it.
     private func updateKeeper() {
         if isRunning || autoConnect || nav.isNavigating { keeper.start() } else { keeper.stop() }
+        keeper.setPrecise(nav.isNavigating)
+    }
+    private func updateIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled = isRunning && keepScreenOn
     }
 
     func navigate(to item: MKMapItem) { nav.navigate(to: item); updateKeeper() }
+    func navigate(to recent: RecentPlace) { nav.navigate(to: recent); updateKeeper() }
     func stopNavigation() { nav.stop(); updateKeeper() }
 
-    func note(_ text: String) {
-        let clock = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-        logLines.append("[\(clock)] \(text)")
-        if logLines.count > 250 { logLines.removeFirst() }
-        status = text
+    func note(_ text: String, _ category: String = "app") {
+        logLines.append(AppLog.shared.write(category, text))
+        if logLines.count > 500 { logLines.removeFirst(logLines.count - 500) }
     }
 
     func parseQRCode() {
         guard let data = BikePairing.parse(qrInput) else {
-            status = "QR not recognized (requires Carbit SSID/PWD QR)"
+            pairingStatus = "QR not recognized (needs an EasyConn/Carbit pairing QR)"
             return
         }
         pairing = data
-        status = "QR parsed · modelId: \(data.modelID ?? "unknown")"
+        pairingStatus = "QR read · model \(data.modelID ?? "unknown")"
+        note("Pairing QR read (model \(data.modelID ?? "?"), action \(data.action))", "pairing")
     }
 
     func joinWiFi() {
-        guard let pairing else { status = "Scan or paste QR first"; return }
+        guard let pairing else { wifiStatus = "Scan or paste the QR first"; return }
         guard !pairing.requiresPhoneHotspot else {
-            wifiStatus = "Phone-hotspot mode is not implemented in this PoC"
+            wifiStatus = "This QR asks the bike to join a phone hotspot — not supported yet"
             return
         }
         guard !pairing.isWiFiDirect || pairing.isAPMode else {
-            wifiStatus = "Wi-Fi Direct-only QR is not supported by iOS Hotspot Configuration"
+            wifiStatus = "Wi-Fi Direct-only QR is not supported on iPhone"
             return
         }
         wifiStatus = "Waiting for iOS permission…"
         BikeWiFi.join(ssid: pairing.ssid, password: pairing.password) { [weak self] result in
             DispatchQueue.main.async {
                 switch result {
-                case .success: self?.wifiStatus = "Join request accepted — verify Wi-Fi in Settings"
+                case .success: self?.wifiStatus = "Joined — iOS will reconnect to it automatically"
                 // Sideloaded builds (free Apple ID) lack the Hotspot Configuration entitlement.
-                case .failure(let e): self?.wifiStatus = "Auto-join unavailable (\(e.localizedDescription)). " +
-                    "Open Settings → Wi-Fi and join \"\(pairing.ssid)\" manually, then return here."
+                case .failure(let e):
+                    self?.wifiStatus = "Auto-join unavailable (\(e.localizedDescription)). Copy the password, "
+                        + "open Settings → Wi-Fi and join \"\(pairing.ssid)\" once."
                 }
             }
         }
     }
+
     func connect() {
+        guard !isRunning else { return }
         isRunning = true
         updateKeeper()
-        UIApplication.shared.isIdleTimerDisabled = true
+        updateIdleTimer()
+        note("Connect requested", "app")
         bridge.start(manualBikeIP: manualHost)
     }
     func disconnect() {
+        guard isRunning else { return }
         isRunning = false
         bridge.stop()
         updateKeeper()
-        UIApplication.shared.isIdleTimerDisabled = false
+        updateIdleTimer()
+        note("Disconnect requested", "app")
+    }
+
+    private static func thermal() -> String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return "normal"
+        case .fair: return "warm"
+        case .serious: return "HOT"
+        case .critical: return "CRITICAL"
+        @unknown default: return "unknown"
+        }
+    }
+    private static func battery() -> String {
+        let level = UIDevice.current.batteryLevel
+        let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+        return level < 0 ? "?" : "\(Int(level * 100))%\(charging ? " charging" : "")"
+    }
+    private static func deviceModel() -> String {
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
     }
 }
 
 struct ContentView: View {
     @StateObject private var model = BridgeModel()
-    @State private var scannerOpen = false
     @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    header
-                    VStack(alignment: .leading, spacing: 9) {
-                        Label("1 · Pairing QR", systemImage: "qrcode.viewfinder")
-                            .font(.headline)
-                        HStack {
-                            Button("Scan QR") { scannerOpen = true }
-                                .buttonStyle(.borderedProminent)
-                            Button("Parse pasted QR") { model.parseQRCode() }
-                                .buttonStyle(.bordered)
-                        }
-                        TextField("Paste EasyConn QR URL", text: $model.qrInput, axis: .vertical)
-                            .textFieldStyle(.roundedBorder)
-                            .lineLimit(2...4)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        if let pairing = model.pairing {
-                            Text("SSID: \(pairing.ssid.isEmpty ? "phone hotspot" : pairing.ssid) · modelId: \(pairing.modelID ?? "?")")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text("Mode: \(pairing.requiresPhoneHotspot ? "phone hotspot" : pairing.isWiFiDirect ? "Wi-Fi Direct / AP" : "AP")")
-                                .font(.caption)
-                        }
-                    }
-                    .panel()
-
-                    VStack(alignment: .leading, spacing: 9) {
-                        Label("2 · Join motorcycle Wi-Fi", systemImage: "wifi").font(.headline)
-                        HStack {
-                            Button("Join bike Wi-Fi") { model.joinWiFi() }
-                                .buttonStyle(.borderedProminent)
-                            if let pairing = model.pairing, !pairing.password.isEmpty {
-                                Button("Copy Wi-Fi password") { UIPasteboard.general.string = pairing.password }
-                                    .buttonStyle(.bordered)
-                            }
-                        }
-                        Text(model.wifiStatus).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .panel()
-
-                    VStack(alignment: .leading, spacing: 9) {
-                        Label("3 · Connect EasyConn", systemImage: "point.3.connected.trianglepath.dotted")
-                            .font(.headline)
-                        Toggle("Auto-connect (start on launch, keep retrying)", isOn: $model.autoConnect)
-                            .font(.subheadline)
-                        TextField("Bike IP (optional — leave blank for Bonjour)", text: $model.manualHost)
-                            .keyboardType(.numbersAndPunctuation)
-                            .textFieldStyle(.roundedBorder)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        HStack {
-                            Button(model.isRunning ? "Running…" : "Connect dash") { model.connect() }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(model.isRunning)
-                            Button("Stop", role: .destructive) { model.disconnect() }
-                                .buttonStyle(.bordered)
-                        }
-                        Text("The dash shows the map, next turn, speed and music once connected. Keeps running when the app is in the background or the screen is locked.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    .panel()
-
+                VStack(spacing: 16) {
+                    StatusCard(model: model)
                     NavigationPanel(nav: model.nav,
                                     onNavigate: { model.navigate(to: $0) },
+                                    onRecent: { model.navigate(to: $0) },
                                     onStop: { model.stopNavigation() })
                         .panel()
                     MusicPanel(music: model.music).panel()
-                    FitPanel(layout: $model.layout, showGuide: $model.showFitGuide).panel()
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("Live diagnostics", systemImage: "terminal").font(.headline)
-                            Spacer()
-                            Button("Copy logs") {
-                                UIPasteboard.general.string = model.logLines.joined(separator: "\n")
-                            }
-                            .font(.caption)
-                        }
-                        Text(model.status).font(.caption).foregroundStyle(.cyan)
-                        Text(model.logLines.suffix(22).joined(separator: "\n"))
-                            .font(.system(size: 11, design: .monospaced))
-                            .frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
-                            .textSelection(.enabled)
-                    }
-                    .panel()
-                    Text("EXPERIMENTAL · Keep iPhone unlocked, stationary and connected to the bike's Wi-Fi. This does not modify motorcycle firmware and is not a certified navigation/safety system.")
+                    Text("Ride parked when changing settings. RideScreen does not modify the motorcycle and is not a certified navigation or safety system.")
                         .font(.caption2).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(16)
             }
-            .background(Color(red: 0.045, green: 0.07, blue: 0.11))
-            .preferredColorScheme(.dark)
-            .navigationTitle("RideScreen iOS PoC")
-            .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: scenePhase) { _, phase in model.note("App phase: \(phase)") }
-            .sheet(isPresented: $scannerOpen) {
-                QRScannerView(onCode: { code in
-                    model.qrInput = code
-                    model.parseQRCode()
-                    scannerOpen = false
-                }, onClose: { scannerOpen = false })
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle("RideScreen")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { LogsView(model: model) } label: { Image(systemName: "doc.text.magnifyingglass") }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { SettingsView(model: model) } label: { Image(systemName: "gearshape") }
+                }
             }
         }
+        .preferredColorScheme(.dark)
+        .tint(Theme.accent)
+        .onChange(of: scenePhase) { _, phase in model.note("App phase: \(phase)", "app") }
     }
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("ZONTES · EASYCONN")
-                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                .foregroundStyle(.cyan)
-            Text("RideScreen for iPhone")
-                .font(.title2.bold())
-            Text("Navigation, music and speed on your Zontes / EasyConn dash.")
-                .font(.subheadline).foregroundStyle(.secondary)
+}
+
+enum Theme {
+    static let background = Color(red: 0.04, green: 0.06, blue: 0.09)
+    static let panel = Color(red: 0.09, green: 0.12, blue: 0.17)
+    static let accent = Color(red: 0.20, green: 0.75, blue: 1.00)
+    static let good = Color(red: 0.30, green: 0.85, blue: 0.45)
+}
+
+struct StatusCard: View {
+    @ObservedObject var model: BridgeModel
+
+    var body: some View {
+        let (icon, color, title, detail): (String, Color, String, String) = {
+            switch model.link {
+            case .off:
+                return ("bolt.horizontal.circle", .secondary, "Not connected",
+                        model.autoConnect ? "Auto-connect is on" : "Tap Connect when the bike is on")
+            case .searching:
+                return ("antenna.radiowaves.left.and.right", Theme.accent, "Looking for the bike…",
+                        "Bike on, pairing screen open, iPhone on the bike's Wi-Fi")
+            case .connected:
+                return ("checkmark.circle.fill", Theme.good, "Connected to dash",
+                        "You can lock the iPhone — the dash keeps updating")
+            }
+        }()
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(color)
+                .symbolEffect(.pulse, isActive: model.link == .searching)
+                .frame(width: 48)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if model.isRunning {
+                Button("Stop", role: .destructive) { model.disconnect() }
+                    .buttonStyle(.bordered)
+            } else {
+                Button("Connect") { model.connect() }
+                    .buttonStyle(.borderedProminent)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 6)
+        .panel()
     }
 }
 
@@ -237,6 +259,6 @@ extension View {
     func panel() -> some View {
         self.padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(red: 0.09, green: 0.13, blue: 0.20), in: RoundedRectangle(cornerRadius: 16))
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
     }
 }

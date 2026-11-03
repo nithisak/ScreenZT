@@ -5,34 +5,51 @@ import MapKit
 struct NavigationPanel: View {
     @ObservedObject var nav: NavigationEngine
     var onNavigate: (MKMapItem) -> Void
+    var onRecent: (RecentPlace) -> Void
     var onStop: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label("4 · Navigation", systemImage: "location.north.line").font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Navigation", systemImage: "location.north.line.fill").font(.headline)
             if let destination = nav.destination {
-                Text(destination.name ?? "Destination").font(.subheadline.bold())
-                if !nav.summary.isEmpty {
-                    Text(nav.summary).font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(destination.name ?? "Destination").font(.title3.bold())
+                        if !nav.summary.isEmpty {
+                            Text(nav.summary).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Button("End", role: .destructive, action: onStop).buttonStyle(.borderedProminent)
                 }
-                Button("Stop navigation", role: .destructive, action: onStop)
-                    .buttonStyle(.bordered)
             } else {
                 HStack {
-                    TextField("Search destination", text: $nav.query)
-                        .textFieldStyle(.roundedBorder)
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Where to?", text: $nav.query)
                         .submitLabel(.search)
                         .onSubmit { nav.search() }
-                    Button("Search") { nav.search() }
-                        .buttonStyle(.bordered)
+                    if !nav.query.isEmpty {
+                        Button { nav.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                ForEach(nav.results, id: \.self) { item in
-                    Button { onNavigate(item) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.name ?? "Unnamed place").font(.subheadline)
-                            Text(item.placemark.title ?? "").font(.caption2).foregroundStyle(.secondary)
+                .padding(10)
+                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+
+                if !nav.results.isEmpty {
+                    ForEach(nav.results, id: \.self) { item in
+                        placeRow(icon: "mappin.circle.fill", title: item.name ?? "Unnamed place",
+                                 subtitle: item.placemark.title ?? "") { onNavigate(item) }
+                    }
+                } else if !nav.recents.isEmpty {
+                    Text("Recent").font(.caption.bold()).foregroundStyle(.secondary)
+                    ForEach(nav.recents, id: \.self) { place in
+                        placeRow(icon: "clock.arrow.circlepath", title: place.name, subtitle: place.subtitle) {
+                            onRecent(place)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contextMenu {
+                            Button("Remove", role: .destructive) { nav.removeRecent(place) }
+                        }
                     }
                 }
                 if !nav.summary.isEmpty {
@@ -41,26 +58,45 @@ struct NavigationPanel: View {
             }
         }
     }
+
+    private func placeRow(icon: String, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.title3).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline).foregroundStyle(.primary).lineLimit(1)
+                    if !subtitle.isEmpty {
+                        Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer()
+                Image(systemName: "arrow.triangle.turn.up.right.circle.fill").foregroundStyle(Theme.good)
+            }
+            .padding(.vertical, 4)
+        }
+    }
 }
 
 struct MusicPanel: View {
     @ObservedObject var music: MusicService
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label("5 · Music", systemImage: "music.note").font(.headline)
-            if music.access != .authorized {
-                Button("Allow Apple Music access") { music.requestAccess() }
-                    .buttonStyle(.borderedProminent)
-                Text("Shows Apple Music on the dash. Spotify and other apps don't share what's playing with other iOS apps.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text(music.title.isEmpty ? "Nothing playing in Apple Music" : music.title)
-                    .font(.subheadline.bold())
-                if !music.artist.isEmpty {
-                    Text(music.artist).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Music", systemImage: "music.note").font(.headline)
+                Spacer()
+                if music.source != .none {
+                    Text(music.source.rawValue).font(.caption2).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 32) {
+            }
+            if music.title.isEmpty {
+                Text("Play something and it shows on the dash.").font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                Text(music.title).font(.subheadline.bold()).lineLimit(1)
+                if !music.artist.isEmpty {
+                    Text(music.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                HStack(spacing: 36) {
                     Button { music.previous() } label: { Image(systemName: "backward.fill") }
                     Button { music.playPause() } label: {
                         Image(systemName: music.isPlaying ? "pause.fill" : "play.fill")
@@ -68,6 +104,12 @@ struct MusicPanel: View {
                     Button { music.next() } label: { Image(systemName: "forward.fill") }
                 }
                 .font(.title2)
+                .frame(maxWidth: .infinity)
+            }
+            if music.access != .authorized && music.source != .system {
+                Button("Allow Apple Music access") { music.requestAccess() }
+                    .buttonStyle(.bordered)
+                    .font(.caption)
             }
         }
     }
@@ -79,10 +121,8 @@ struct FitPanel: View {
     private let step: CGFloat = 0.01
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label("6 · Fit picture to dash", systemImage: "arrow.up.left.and.arrow.down.right")
-                .font(.headline)
-            Toggle("Show yellow frame on the dash", isOn: $showGuide).font(.subheadline)
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Show yellow frame on the dash", isOn: $showGuide)
             HStack(spacing: 10) {
                 Button { layout.offsetX -= step } label: { Image(systemName: "arrow.left") }
                 VStack(spacing: 10) {

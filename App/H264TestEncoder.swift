@@ -12,6 +12,10 @@ final class H264TestEncoder {
     var onLog: ((String) -> Void)?
     /// Draws the frame content (context, width, height). Nil keeps the built-in test card.
     var draw: ((CGContext, Int, Int) -> Void)?
+    /// Encoder ticks (100 ms each) between frames: 1 = 10 fps, 3 ≈ 3 fps when nothing moves.
+    var frameInterval: () -> Int = { 1 }
+    private var tick = 0
+    private var intervalUsed = 1
     private var session: VTCompressionSession?
     private var lastFailure: OSStatus = noErr
     private let fallback = PCMH264Encoder()
@@ -76,6 +80,8 @@ final class H264TestEncoder {
 
     private func encodeOne() {
         logStats()
+        tick += 1
+        intervalUsed = max(1, frameInterval())
         // In the background a recreated hardware session can accept frames yet emit nothing.
         if let s = session, DispatchTime.now() > lastOutputAt + .milliseconds(1500) {
             if !watchdogLogged { watchdogLogged = true; onLog?("Hardware encoder produced no output for 1.5 s") }
@@ -83,7 +89,7 @@ final class H264TestEncoder {
             session = nil
         }
         guard let s = session else { encodeFallback(); return }
-        guard let frame = drawFrame() else { return }
+        guard tick % intervalUsed == 0 || forceKeyframeNext, let frame = drawFrame() else { return }
         let time = CMTime(value: frameIndex, timescale: 10)
         let force: CFDictionary? = forceKeyframeNext
             ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
@@ -116,7 +122,9 @@ final class H264TestEncoder {
             forceKeyframeNext = true
             return
         }
-        guard fallbackTick % 5 == 0, let frame = drawFrame(), let unit = fallback.encode(frame) else { return }
+        // 2 fps while moving/navigating, 1 fps otherwise: each software frame is ~430 KB.
+        guard fallbackTick % (intervalUsed > 1 ? 10 : 5) == 0,
+              let frame = drawFrame(), let unit = fallback.encode(frame) else { return }
         if !usingFallback {
             usingFallback = true
             onLog?("Hardware encoder unavailable — software fallback (2 fps, \(unit.count / 1024) KB/frame)")
@@ -129,7 +137,9 @@ final class H264TestEncoder {
     /// Every 10 s, report frame counts whenever the stream is not at full hardware rate.
     private func logStats() {
         guard DispatchTime.now() > statsAt + .seconds(10) else { return }
-        if hwFrames < 80 { onLog?("Video last 10 s: \(hwFrames) hardware + \(swFrames) software frames") }
+        if hwFrames < 80 / intervalUsed {
+            onLog?("Video last 10 s: \(hwFrames) hardware + \(swFrames) software frames")
+        }
         hwFrames = 0; swFrames = 0; statsAt = .now()
     }
 
