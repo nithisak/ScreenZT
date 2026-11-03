@@ -11,9 +11,18 @@ struct RecentPlace: Codable, Hashable {
     var longitude: Double
 }
 
+enum SavedKind: String, Codable { case home, work, star }
+
+struct SavedPlace: Codable, Hashable {
+    var kind: SavedKind
+    var place: RecentPlace
+}
+
 final class NavigationEngine: ObservableObject {
     @Published var query = ""
     @Published private(set) var recents: [RecentPlace] = NavigationEngine.loadRecents()
+    @Published private(set) var saved: [SavedPlace] = NavigationEngine.loadSaved()
+    var currentLocation: CLLocation? { location }
     @Published private(set) var results: [MKMapItem] = []
     @Published private(set) var destination: MKMapItem?
     @Published private(set) var summary = ""
@@ -98,10 +107,48 @@ final class NavigationEngine: ObservableObject {
         requestRoute()
     }
 
-    private func remember(_ item: MKMapItem) {
+    static func place(from item: MKMapItem) -> RecentPlace {
         let c = item.placemark.coordinate
-        let place = RecentPlace(name: item.name ?? "Place", subtitle: item.placemark.title ?? "",
-                                latitude: c.latitude, longitude: c.longitude)
+        return RecentPlace(name: item.name ?? "Place", subtitle: item.placemark.title ?? "",
+                           latitude: c.latitude, longitude: c.longitude)
+    }
+
+    static func item(from place: RecentPlace) -> MKMapItem {
+        let item = MKMapItem(placemark: MKPlacemark(coordinate:
+            CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)))
+        item.name = place.name
+        return item
+    }
+
+    /// Home and Work hold one place each; stars can be many.
+    func save(_ item: MKMapItem, as kind: SavedKind) {
+        let place = Self.place(from: item)
+        saved.removeAll { ($0.kind == kind && kind != .star) || ($0.kind == .star && $0.place.name == place.name
+            && abs($0.place.latitude - place.latitude) < 0.0005 && abs($0.place.longitude - place.longitude) < 0.0005) }
+        saved.append(SavedPlace(kind: kind, place: place))
+        Self.saveSaved(saved)
+        onLog?("Saved \(place.name) as \(kind.rawValue)")
+    }
+
+    func removeSaved(_ entry: SavedPlace) {
+        saved.removeAll { $0 == entry }
+        Self.saveSaved(saved)
+    }
+
+    func savedPlace(_ kind: SavedKind) -> SavedPlace? { saved.first { $0.kind == kind } }
+
+    private static let savedKey = "savedPlaces"
+    private static func loadSaved() -> [SavedPlace] {
+        UserDefaults.standard.data(forKey: savedKey)
+            .flatMap { try? JSONDecoder().decode([SavedPlace].self, from: $0) } ?? []
+    }
+    private static func saveSaved(_ places: [SavedPlace]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(places), forKey: savedKey)
+    }
+
+    private func remember(_ item: MKMapItem) {
+        let place = Self.place(from: item)
+        let c = item.placemark.coordinate
         recents.removeAll { $0.name == place.name && abs($0.latitude - c.latitude) < 0.0005
                             && abs($0.longitude - c.longitude) < 0.0005 }
         recents.insert(place, at: 0)

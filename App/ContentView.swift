@@ -197,7 +197,6 @@ struct ContentView: View {
                     QuickToggles(model: model, nav: model.nav, music: model.music)
                     NavigationPanel(nav: model.nav,
                                     onNavigate: { model.navigate(to: $0) },
-                                    onRecent: { model.navigate(to: $0) },
                                     onStop: { model.stopNavigation() })
                         .panel()
                     MusicPanel(music: model.music).panel()

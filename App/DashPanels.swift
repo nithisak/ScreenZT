@@ -5,12 +5,14 @@ import MapKit
 struct NavigationPanel: View {
     @ObservedObject var nav: NavigationEngine
     var onNavigate: (MKMapItem) -> Void
-    var onRecent: (RecentPlace) -> Void
     var onStop: () -> Void
+    @StateObject private var search = PlaceSearch()
     @FocusState private var searching: Bool
+    @State private var preview: PlaceSheetItem?
+    @State private var pickingOnMap = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Label("Navigation", systemImage: "location.north.line.fill").font(.headline)
             if let destination = nav.destination {
                 HStack(alignment: .top) {
@@ -24,45 +26,172 @@ struct NavigationPanel: View {
                     Button("End", role: .destructive, action: onStop).buttonStyle(.borderedProminent)
                 }
             } else {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Where to?", text: $nav.query)
-                        .focused($searching)
-                        .submitLabel(.search)
-                        .onSubmit { searching = false; nav.search() }
-                    if !nav.query.isEmpty {
-                        Button { nav.query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .foregroundStyle(.secondary)
-                    }
+                searchBar
+                categoryChips
+                if !search.query.isEmpty {
+                    suggestionList
+                } else if !search.results.isEmpty {
+                    resultList
+                } else {
+                    savedAndRecent
                 }
-                .padding(10)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                if search.busy { ProgressView().frame(maxWidth: .infinity) }
+                if !search.message.isEmpty {
+                    Text(search.message).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .onAppear {
+            let engine = nav
+            search.location = { [weak engine] in engine?.currentLocation }
+        }
+        .sheet(item: $preview) { entry in
+            PlacePreview(item: entry.item, origin: nav.currentLocation,
+                         onNavigate: { item in search.query = ""; search.clearResults(); onNavigate(item) },
+                         onSave: { item, kind in nav.save(item, as: kind) })
+        }
+        .sheet(isPresented: $pickingOnMap) {
+            MapPinPicker(start: nav.currentLocation) { item in show(item) }
+        }
+    }
 
-                if !nav.results.isEmpty {
-                    ForEach(nav.results, id: \.self) { item in
-                        placeRow(icon: "mappin.circle.fill", title: item.name ?? "Unnamed place",
-                                 subtitle: item.placemark.title ?? "") { searching = false; onNavigate(item) }
-                    }
-                } else if !nav.recents.isEmpty {
-                    Text("Recent").font(.caption.bold()).foregroundStyle(.secondary)
-                    ForEach(nav.recents, id: \.self) { place in
-                        placeRow(icon: "clock.arrow.circlepath", title: place.name, subtitle: place.subtitle) {
-                            searching = false
-                            onRecent(place)
-                        }
-                        .contextMenu {
-                            Button("Remove", role: .destructive) { nav.removeRecent(place) }
-                        }
-                    }
+    // MARK: - Pieces
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Where to?", text: $search.query)
+                    .focused($searching)
+                    .submitLabel(.search)
+                    .onSubmit { searching = false; search.searchAll() }
+                if !search.query.isEmpty {
+                    Button { search.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .foregroundStyle(.secondary)
                 }
-                if !nav.summary.isEmpty {
-                    Text(nav.summary).font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(10)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+
+            Button { searching = false; pickingOnMap = true } label: {
+                Image(systemName: "mappin.and.ellipse").font(.title3).frame(width: 42, height: 42)
+            }
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityLabel("Pick on map")
+
+            // PasteButton reads the clipboard without iOS's paste-permission prompt.
+            PasteButton(payloadType: String.self) { strings in
+                guard let text = strings.first else { return }
+                DispatchQueue.main.async {
+                    search.place(fromPasted: text) { item in if let item { show(item) } }
+                }
+            }
+            .labelStyle(.iconOnly)
+            .buttonBorderShape(.roundedRectangle(radius: 12))
+            .tint(Color.white.opacity(0.15))
+        }
+    }
+
+    private var categoryChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(PlaceSearch.Category.allCases) { category in
+                    Button {
+                        searching = false
+                        search.searchNearby(category)
+                    } label: {
+                        Label(category.label, systemImage: category.icon)
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(Color.white.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
-    private func placeRow(icon: String, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
+    private var suggestionList: some View {
+        ForEach(Array(search.suggestions.enumerated()), id: \.offset) { _, suggestion in
+            placeRow(icon: "mappin.circle.fill", title: suggestion.title, subtitle: suggestion.subtitle, trailing: nil) {
+                searching = false
+                search.resolve(suggestion) { item in if let item { show(item) } }
+            }
+        }
+    }
+
+    private var resultList: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(search.resultsTitle).font(.caption.bold()).foregroundStyle(.secondary)
+                Spacer()
+                Button("Clear") { search.clearResults() }.font(.caption)
+            }
+            ForEach(search.results, id: \.self) { item in
+                placeRow(icon: "mappin.circle.fill", title: item.name ?? "Unnamed place",
+                         subtitle: item.placemark.title ?? "", trailing: search.distanceText(item)) { show(item) }
+            }
+        }
+    }
+
+    @ViewBuilder private var savedAndRecent: some View {
+        HStack(spacing: 10) {
+            savedButton(.home, title: "Home", icon: "house.fill")
+            savedButton(.work, title: "Work", icon: "briefcase.fill")
+        }
+        let stars = nav.saved.filter { $0.kind == .star }
+        if !stars.isEmpty {
+            Text("Favorites").font(.caption.bold()).foregroundStyle(.secondary)
+            ForEach(stars, id: \.self) { entry in
+                placeRow(icon: "star.fill", title: entry.place.name, subtitle: entry.place.subtitle, trailing: nil) {
+                    show(NavigationEngine.item(from: entry.place))
+                }
+                .contextMenu { Button("Remove", role: .destructive) { nav.removeSaved(entry) } }
+            }
+        }
+        if !nav.recents.isEmpty {
+            Text("Recent").font(.caption.bold()).foregroundStyle(.secondary)
+            ForEach(nav.recents, id: \.self) { place in
+                placeRow(icon: "clock.arrow.circlepath", title: place.name, subtitle: place.subtitle, trailing: nil) {
+                    show(NavigationEngine.item(from: place))
+                }
+                .contextMenu { Button("Remove", role: .destructive) { nav.removeRecent(place) } }
+            }
+        }
+    }
+
+    private func savedButton(_ kind: SavedKind, title: String, icon: String) -> some View {
+        let entry = nav.savedPlace(kind)
+        return Button {
+            if let entry { show(NavigationEngine.item(from: entry.place)) }
+            else { search.message = "Open any place and choose Save place → Set as \(title)" }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.title3).foregroundStyle(entry == nil ? Color.secondary : Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline.bold())
+                    Text(entry?.place.name ?? "Not set").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if let entry { Button("Remove \(title)", role: .destructive) { nav.removeSaved(entry) } }
+        }
+    }
+
+    private func show(_ item: MKMapItem) {
+        searching = false
+        // Let a closing sheet (map picker) finish dismissing before presenting the preview.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { preview = PlaceSheetItem(item: item) }
+    }
+
+    private func placeRow(icon: String, title: String, subtitle: String, trailing: String?,
+                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon).font(.title3).foregroundStyle(Theme.accent)
@@ -73,7 +202,8 @@ struct NavigationPanel: View {
                     }
                 }
                 Spacer()
-                Image(systemName: "arrow.triangle.turn.up.right.circle.fill").foregroundStyle(Theme.good)
+                if let trailing { Text(trailing).font(.caption.bold()).foregroundStyle(.secondary) }
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
         }
