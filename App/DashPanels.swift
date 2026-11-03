@@ -7,6 +7,7 @@ struct NavigationPanel: View {
     var onNavigate: (MKMapItem) -> Void
     var onRecent: (RecentPlace) -> Void
     var onStop: () -> Void
+    @FocusState private var searching: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -26,8 +27,9 @@ struct NavigationPanel: View {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Where to?", text: $nav.query)
+                        .focused($searching)
                         .submitLabel(.search)
-                        .onSubmit { nav.search() }
+                        .onSubmit { searching = false; nav.search() }
                     if !nav.query.isEmpty {
                         Button { nav.query = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .foregroundStyle(.secondary)
@@ -39,12 +41,13 @@ struct NavigationPanel: View {
                 if !nav.results.isEmpty {
                     ForEach(nav.results, id: \.self) { item in
                         placeRow(icon: "mappin.circle.fill", title: item.name ?? "Unnamed place",
-                                 subtitle: item.placemark.title ?? "") { onNavigate(item) }
+                                 subtitle: item.placemark.title ?? "") { searching = false; onNavigate(item) }
                     }
                 } else if !nav.recents.isEmpty {
                     Text("Recent").font(.caption.bold()).foregroundStyle(.secondary)
                     ForEach(nav.recents, id: \.self) { place in
                         placeRow(icon: "clock.arrow.circlepath", title: place.name, subtitle: place.subtitle) {
+                            searching = false
                             onRecent(place)
                         }
                         .contextMenu {

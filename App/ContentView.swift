@@ -191,6 +191,7 @@ struct ContentView: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.immediately)
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("ScreenZT")
             .toolbar {
@@ -199,6 +200,13 @@ struct ContentView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink { SettingsView(model: model) } label: { Image(systemName: "gearshape") }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                        to: nil, from: nil, for: nil)
+                    }
                 }
             }
         }
