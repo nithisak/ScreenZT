@@ -26,7 +26,9 @@ final class CarbitBridge {
     private var carData: NWConnection?
     private var carCtrl: NWConnection?
     private var encoder: H264TestEncoder?
-    private var frames: [Data] = []
+    private var frames: [Data] = [] { didSet { queuedLock.withLock { queued = frames.count } } }
+    private let queuedLock = NSLock()
+    private var queued = 0
     private var waiters: [NWConnection] = []
     private var lastKeyframe: Data?
     /// After dropping frames the decoder needs a fresh keyframe; P-frames until then would
@@ -401,6 +403,11 @@ final class CarbitBridge {
                         return min(want, self?.dashRate ?? want)
                     }
                 }
+                // At most one frame waiting for the dash; the next is encoded when it is taken.
+                source.hasRoom = { [weak self] in
+                    guard let self else { return true }
+                    return self.queuedLock.withLock { self.queued } < 2
+                }
                 source.onLog = { [weak self] msg in
                     self?.queue.async { [weak self] in self?.report(msg) }
                 }
@@ -442,7 +449,7 @@ final class CarbitBridge {
         frames.append(frame)
         // The dash is behind. Dropping one frame from the middle of an H.264 stream breaks
         // every frame after it, so drop the backlog and restart from a keyframe instead.
-        if frames.count > 3 {
+        if frames.count > 4 {
             dropped += frames.count
             frames.removeAll()
             awaitingKeyframe = true

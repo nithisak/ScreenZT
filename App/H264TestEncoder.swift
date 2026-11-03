@@ -14,11 +14,16 @@ final class H264TestEncoder {
     var draw: ((CGContext, Int, Int) -> Void)?
     /// Frames per second wanted right now (asked every tick, so it can change any time).
     var frameRate: () -> Double = { 10 }
+    /// False while frames are already waiting for the dash: the dash pulls one frame at a
+    /// time, so encoding ahead only builds a backlog that later has to be thrown away.
+    var hasRoom: () -> Bool = { true }
     private var rateUsed = 10.0
     private var lastFrameTime = 0.0
     private var lastFallbackFrame = 0.0
     private var lastRestoreTry = 0.0
     private var startTime = 0.0
+    /// When the oldest submitted frame still without output was submitted.
+    private var awaitingOutputSince: Double?
     /// Seconds on a monotonic clock.
     private var clock: Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
     private var session: VTCompressionSession?
@@ -40,6 +45,7 @@ final class H264TestEncoder {
         stop()
         width = w; height = h; frameIndex = 0
         session = try makeSession()
+        awaitingOutputSince = nil
         lastOutputAt = .now()
         startTime = clock
         // Ticks at 30 Hz; each tick sends a frame only when one is due at the current rate.
@@ -93,16 +99,19 @@ final class H264TestEncoder {
         logStats()
         rateUsed = max(0.5, min(30, frameRate()))
         // In the background a recreated hardware session can accept frames yet emit nothing.
-        if let s = session, DispatchTime.now() > lastOutputAt + .milliseconds(1500) {
+        // Only frames we actually submitted count: with the dash idle we submit none.
+        if let s = session, let since = awaitingOutputSince, clock - since > 1.5 {
             if !watchdogLogged { watchdogLogged = true; onLog?("Hardware encoder produced no output for 1.5 s") }
             VTCompressionSessionInvalidate(s)
             session = nil
+            awaitingOutputSince = nil
             lastRestoreTry = clock
         }
         guard let s = session else { encodeFallback(); return }
         let now = clock
         // A frame is due once its interval has passed (with a little slack for timer jitter).
-        guard forceKeyframeNext || now - lastFrameTime >= 1 / rateUsed - 0.012, let frame = drawFrame() else { return }
+        guard forceKeyframeNext || (now - lastFrameTime >= 1 / rateUsed - 0.012 && hasRoom()),
+              let frame = drawFrame() else { return }
         lastFrameTime = now
         let time = CMTime(seconds: now - startTime, preferredTimescale: 600)
         let force: CFDictionary? = forceKeyframeNext
@@ -116,6 +125,7 @@ final class H264TestEncoder {
                                                      sourceFrameRefcon: nil,
                                                      infoFlagsOut: &flags)
         if status == noErr {
+            if awaitingOutputSince == nil { awaitingOutputSince = now }
             frameIndex += 1
             lastFailure = noErr
             return
@@ -142,7 +152,7 @@ final class H264TestEncoder {
             }
         }
         // 2 fps while moving/navigating, 1 fps otherwise: each software frame is ~430 KB.
-        guard now - lastFallbackFrame >= (rateUsed < 5 ? 1 : 0.5),
+        guard now - lastFallbackFrame >= (rateUsed < 5 ? 1 : 0.5), hasRoom(),
               let frame = drawFrame(), let unit = fallback.encode(frame) else { return }
         lastFallbackFrame = now
         if !usingFallback {
@@ -238,6 +248,7 @@ final class H264TestEncoder {
         queue.async { [weak self] in
             guard let self else { return }
             self.lastOutputAt = .now()
+            self.awaitingOutputSince = nil
             self.hwFrames += 1
             if self.usingFallback || self.watchdogLogged {
                 self.usingFallback = false

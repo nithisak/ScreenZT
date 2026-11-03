@@ -38,6 +38,7 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
     private var arrived = false
     /// A "continue for …" prompt is owed after the last turn.
     private var continueDue = false
+    private var lastManeuver: DashManeuver?
 
     override init() {
         super.init()
@@ -71,9 +72,12 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
         guard enabled else { return }
         if key != stepKey {
             stepKey = key
-            spoken = .none
+            // Apple's "destination is on your left" step is followed by the arrival point a
+            // few metres on: the first one's prompts cover both.
+            spoken = lastManeuver == .arrive && maneuver == .arrive ? .now : .none
             continueDue = true
         }
+        lastManeuver = maneuver
         if maneuver == .arrive {
             if !arrived, distance < 40 {
                 arrived = true
@@ -88,7 +92,9 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
         let farAt: Double = v > 70 / 3.6 ? 2_000 : v > 35 / 3.6 ? 1_000 : 500
         // Arrival's "instruction" is the destination's name, and Apple's text for a U-turn
         // slot may read "turn right": say what happens instead.
-        let full = maneuver == .arrive || maneuver == .uTurn ? Self.word(maneuver) : instruction
+        // Apple's own arrival line ("ปลายทางอยู่ทางซ้ายมือของคุณ") is more useful than ours.
+        let says = instruction.contains("ปลายทาง") || instruction.lowercased().contains("destination")
+        let full = maneuver == .uTurn || (maneuver == .arrive && !says) ? Self.word(maneuver) : instruction
         var short = Self.word(maneuver)
         if let then, then != .straight { short += Self.thai ? " แล้ว\(Self.word(then))" : ", then \(Self.word(then))" }
 
@@ -132,6 +138,7 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
         spoken = .none
         arrived = false
         continueDue = false
+        lastManeuver = nil
     }
 
     /// Plays a sample with the current settings (Settings → Voice → Test).

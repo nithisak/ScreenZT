@@ -299,6 +299,7 @@ final class NavigationEngine: ObservableObject {
             self.publishedCursor = 0
             self.maneuvers = [:]
             self.angles = [:]
+            self.stepStarts = Self.stepStartIndices(route.steps, in: self.routePoints)
             // Cache the map along the whole route in case the phone is locked for the ride.
             self.mapReady = false
             self.simDistance = 0   // a reroute starts from the simulated position
@@ -809,8 +810,8 @@ final class NavigationEngine: ObservableObject {
             // of a two-turn U-turn); otherwise two separate turns around a block would match.
             let short = steps[i].distance < 40
             let ahead = short ? 90 : min(90, steps[i].distance)
-            if ahead >= 25, let turn = Self.headingChange(at: Self.start(of: steps[i]).coordinate,
-                                                          in: routePoints, after: ahead) {
+            if ahead >= 25, i < stepStarts.count,
+               let turn = Self.headingChange(at: stepStarts[i], in: routePoints, after: ahead) {
                 angles[i] = turn
                 if rightward ? turn > 155 : turn < -155 {
                     m = .uTurn
@@ -823,16 +824,36 @@ final class NavigationEngine: ObservableObject {
     }
     /// Measured turn angle per step, for the log.
     private var angles: [Int: Double] = [:]
+    /// Index in `routePoints` where each step starts. Found in order along the route: a route
+    /// with a U-turn drives the same road twice, and the nearest point could belong to the
+    /// other pass, facing the other way — that turned build 22's left turns into U-turns.
+    private var stepStarts: [Int] = []
+
+    private static func stepStartIndices(_ steps: [MKRoute.Step], in pts: [MKMapPoint]) -> [Int] {
+        var result: [Int] = [], from = 0
+        for step in steps {
+            let p = MKMapPoint(start(of: step).coordinate)
+            var best = from, bestD = Double.greatestFiniteMagnitude
+            var j = from
+            // The first close match going forward, not the closest anywhere.
+            while j < pts.count {
+                let d = pts[j].distance(to: p)
+                if d < bestD { best = j; bestD = d }
+                if bestD < 3 || (bestD < 30 && d > bestD + 60) { break }
+                j += 1
+            }
+            result.append(best)
+            from = best
+        }
+        return result
+    }
 
     /// Change of direction in degrees (−180…180, + = clockwise) between the 40 m of route
     /// leading to the point and the stretch from 15 m to `after` m past it. Positions are
     /// interpolated along the line, so sparse or duplicated vertices don't skew it, and the
     /// junction itself (where route lines wiggle) is skipped.
-    private static func headingChange(at c: CLLocationCoordinate2D, in pts: [MKMapPoint], after: Double) -> Double? {
-        guard pts.count > 2 else { return nil }
-        let p = MKMapPoint(c)
-        guard let k = pts.indices.min(by: { pts[$0].distance(to: p) < pts[$1].distance(to: p) }),
-              pts[k].distance(to: p) < 30,
+    private static func headingChange(at k: Int, in pts: [MKMapPoint], after: Double) -> Double? {
+        guard pts.count > 2, pts.indices.contains(k),
               let back = along(pts, from: k, meters: -40), let near = along(pts, from: k, meters: 15),
               let far = along(pts, from: k, meters: after) else { return nil }
         var turn = bearing(near, far) - bearing(back, pts[k])
@@ -910,7 +931,7 @@ final class NavigationEngine: ObservableObject {
         let t = text.lowercased()
         func has(_ words: String...) -> Bool { words.contains { t.contains($0) } }
         if has("u-turn", "u turn", "uturn", "กลับรถ", "ยูเทิร์น", "กลับตัว", "กลับหลัง") { return .uTurn }
-        if has("arrive", "destination", "ถึงจุดหมาย", "จุดหมายปลายทาง") { return .arrive }
+        if has("arrive", "destination", "ถึงจุดหมาย", "จุดหมายปลายทาง", "ปลายทาง") { return .arrive }
         if has("slight left", "keep left", "bear left", "ชิดซ้าย", "เบี่ยงซ้าย", "เฉียงซ้าย") { return .slightLeft }
         if has("slight right", "keep right", "bear right", "ชิดขวา", "เบี่ยงขวา", "เฉียงขวา") { return .slightRight }
         if has("sharp left", "หักซ้าย") { return .sharpLeft }
