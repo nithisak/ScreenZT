@@ -75,6 +75,7 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
         if let accessToken = params?[SPTAppRemoteAccessTokenKey] {
             token = accessToken
             tokenAt = Date()
+            renewing = false
             failureLogged = false
             onLog?("Spotify linked")
             connectIfPossible()
@@ -85,7 +86,7 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
     }
 
     func connectIfPossible() {
-        guard let token, !remote.isConnected, !isExpired else { return }
+        guard let token, !remote.isConnected, !isExpired, !renewing else { return }
         remote.connectionParameters.accessToken = token
         remote.connect()
     }
@@ -96,8 +97,12 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
         guard isExpired, !remote.isConnected else { return }
         onLog?("Spotify session expired — renewing via the Spotify app")
         tokenAt = Date()   // one hop per hour even if Spotify doesn't call back
+        // The old token would only fail; wait for the new one (or give up after a minute).
+        renewing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.renewing = false }
         link()
     }
+    private var renewing = false
 
     func playPause() {
         guard let state = playerState else { return }
