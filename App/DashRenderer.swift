@@ -17,6 +17,7 @@ enum DashRenderer {
     private static let raised = UIColor(red: 0.20, green: 0.21, blue: 0.24, alpha: 1)
     private static let turnGreen = UIColor(red: 0.05, green: 0.47, blue: 0.30, alpha: 1)
     private static let thenGreen = UIColor(red: 0.03, green: 0.33, blue: 0.21, alpha: 1)
+    private static let turnGreenBright = UIColor(red: 0.15, green: 0.72, blue: 0.42, alpha: 1)
     private static let good = UIColor(red: 0.30, green: 0.85, blue: 0.45, alpha: 1)
     private static let routeBlue = UIColor(red: 0, green: 229 / 255, blue: 229 / 255, alpha: 1)   // ScreenZT cyan
     private static let dim = UIColor(white: 0.66, alpha: 1)
@@ -162,24 +163,41 @@ enum DashRenderer {
 
     /// Compact next-turn badge: arrow and distance only (the street name stays on the phone),
     /// so it covers as little of the map as possible. A following turn soon after shows as a
-    /// small second arrow inside the badge.
+    /// small second arrow inside the badge. Within `approach` metres a bar along the bottom
+    /// empties as the turn nears, and at the turn itself the badge flashes "Now".
+    private static let approach: Double = 400
     private static func drawTurnBanner(_ nav: DashNav, in map: CGRect) {
         let pad = map.height * 0.04
         let h = map.height * 0.2
-        let distance = distanceText(nav.distanceToTurn)
+        let now = nav.distanceToTurn < 30 && nav.maneuver != .arrive
+        let distance = now ? (thai ? "ตอนนี้" : "Now") : distanceText(nav.distanceToTurn)
         let distanceFont = font(h * 0.46, .bold)
         let distanceW = (distance as NSString).size(withAttributes: [.font: distanceFont]).width
         let icon = h * 0.66
         let thenW = nav.then == nil ? 0 : h * 0.7
         let banner = CGRect(x: map.minX + pad, y: map.minY + pad,
                             width: h * 0.18 + icon + h * 0.14 + distanceW + h * 0.24 + thenW, height: h)
-        turnGreen.setFill()
+        // Flash twice a second at the turn so it's caught in peripheral vision.
+        let flash = now && Int(Date().timeIntervalSince1970 * 2) % 2 == 0
+        (flash ? turnGreenBright : turnGreen).setFill()
         UIBezierPath(roundedRect: banner, cornerRadius: h * 0.24).fill()
 
         let iconRect = CGRect(x: banner.minX + h * 0.18, y: banner.midY - icon / 2, width: icon, height: icon)
         symbol(nav.maneuver.symbol, in: iconRect, color: .white, weight: .bold)
         text(distance, CGRect(x: iconRect.maxX + h * 0.14, y: banner.midY - distanceFont.lineHeight / 2,
                               width: distanceW + 2, height: distanceFont.lineHeight + 2), font: distanceFont)
+
+        if !now, nav.distanceToTurn < approach {
+            let inset = h * 0.24, barH = max(3, h * 0.07)
+            let track = CGRect(x: banner.minX + inset, y: banner.maxY - barH - h * 0.08,
+                               width: banner.width - inset * 2 - thenW, height: barH)
+            UIColor(white: 1, alpha: 0.25).setFill()
+            UIBezierPath(roundedRect: track, cornerRadius: barH / 2).fill()
+            var left = track
+            left.size.width = track.width * CGFloat(max(0, min(1, nav.distanceToTurn / approach)))
+            UIColor.white.setFill()
+            UIBezierPath(roundedRect: left, cornerRadius: barH / 2).fill()
+        }
 
         guard let then = nav.then else { return }
         let chip = CGRect(x: banner.maxX - thenW, y: banner.minY + h * 0.14, width: thenW - h * 0.14, height: h * 0.72)

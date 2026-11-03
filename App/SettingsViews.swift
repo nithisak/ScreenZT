@@ -69,10 +69,11 @@ struct SettingsView: View {
 
             Section {
                 MapModePicker(nav: model.nav)
+                RoadRulesToggle(nav: model.nav)
             } header: {
                 Text("Dash map")
             } footer: {
-                Text("3D tilts the camera forward like a car navigator. When parked, the map faces along the route.")
+                Text("3D tilts the camera forward like a car navigator. When parked, the map faces along the route. Motorcycles under 400 cc may not use motorways or expressways in Thailand.")
             }
 
             Section {
@@ -120,6 +121,14 @@ struct SettingsView: View {
     private static var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
+    }
+}
+
+private struct RoadRulesToggle: View {
+    @ObservedObject var nav: NavigationEngine
+
+    var body: some View {
+        Toggle(isOn: $nav.avoidMotorways) { Label("Avoid motorways and tolls", systemImage: "road.lanes") }
     }
 }
 

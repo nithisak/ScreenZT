@@ -127,6 +127,7 @@ struct PlacePreview: View {
             request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin.coordinate))
             request.destination = item
             request.transportType = .automobile
+            NavigationEngine.applyRoadRules(request)
             if let response = try? await MKDirections(request: request).calculateETA() {
                 let minutes = max(1, Int((response.expectedTravelTime / 60).rounded()))
                 let time = minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min"

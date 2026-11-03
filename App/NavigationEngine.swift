@@ -83,6 +83,21 @@ final class NavigationEngine: ObservableObject {
         }
     }
 
+    /// Motorcycles under 400 cc may not use Thai motorways and expressways (and most are
+    /// tolled), so routes avoid them unless the rider turns this off.
+    @Published var avoidMotorways = UserDefaults.standard.object(forKey: "avoidMotorways") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(avoidMotorways, forKey: "avoidMotorways")
+            if destination != nil { route = nil; requestRoute() }
+        }
+    }
+
+    static func applyRoadRules(_ request: MKDirections.Request) {
+        let avoid = UserDefaults.standard.object(forKey: "avoidMotorways") as? Bool ?? true
+        request.highwayPreference = avoid ? .avoid : .any
+        request.tollPreference = avoid ? .avoid : .any
+    }
+
     init(state: DashState) {
         self.state = state
         tiles.onLog = { [weak self] text in self?.onLog?(text) }
@@ -236,6 +251,7 @@ final class NavigationEngine: ObservableObject {
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: location.coordinate))
         request.destination = destination
         request.transportType = .automobile
+        Self.applyRoadRules(request)
         MKDirections(request: request).calculate { [weak self] response, error in
             guard let self else { return }
             self.routing = false
@@ -254,7 +270,7 @@ final class NavigationEngine: ObservableObject {
             // Cache the map along the whole route in case the phone is locked for the ride.
             self.mapReady = false
             self.simDistance = 0   // a reroute starts from the simulated position
-            self.tiles.prefetch(self.routeCoordinates, radius: 800, dark: Self.isDark)
+            self.tiles.prefetch(self.routeCoordinates, radius: 800, dark: self.isDark)
             // Nothing new to fetch means the route is already cached.
             if self.mapDownload == nil { self.mapReady = true }
             self.stepIndex = 0
@@ -307,9 +323,29 @@ final class NavigationEngine: ObservableObject {
 
     // MARK: - Map snapshots (heading-up, route drawn on top)
 
-    private static var isDark: Bool {
-        let hour = Calendar.current.component(.hour, from: Date())
-        return hour >= 18 || hour < 6
+    /// Dark map from dusk to dawn at the rider's position (fixed hours until there's a GPS fix).
+    private var isDark: Bool {
+        guard let location else {
+            let hour = Calendar.current.component(.hour, from: Date())
+            return hour >= 18 || hour < 6
+        }
+        return Self.sunAltitude(location.coordinate, at: Date()) < -4
+    }
+
+    /// Sun's altitude in degrees (NOAA low-precision formulas, good to well under a degree).
+    static func sunAltitude(_ c: CLLocationCoordinate2D, at date: Date) -> Double {
+        let rad = Double.pi / 180
+        let n = date.timeIntervalSince1970 / 86_400 - 10_957.5   // days since J2000.0
+        let meanLongitude = (280.460 + 0.9856474 * n).truncatingRemainder(dividingBy: 360)
+        let anomaly = (357.528 + 0.9856003 * n).truncatingRemainder(dividingBy: 360) * rad
+        let ecliptic = (meanLongitude + 1.915 * sin(anomaly) + 0.020 * sin(2 * anomaly)) * rad
+        let obliquity = (23.439 - 0.0000004 * n) * rad
+        let declination = asin(sin(obliquity) * sin(ecliptic))
+        let ascension = atan2(cos(obliquity) * sin(ecliptic), cos(ecliptic))
+        let sidereal = (280.46061837 + 360.98564736629 * n).truncatingRemainder(dividingBy: 360)
+        let hourAngle = (sidereal + c.longitude) * rad - ascension
+        let lat = c.latitude * rad
+        return asin(sin(lat) * sin(declination) + cos(lat) * cos(declination) * cos(hourAngle)) / rad
     }
 
     private func refreshMap(_ loc: CLLocation) {
@@ -323,7 +359,7 @@ final class NavigationEngine: ObservableObject {
         if UIApplication.shared.applicationState != .background {
             if tilesCenter.map({ loc.distance(from: $0) > 800 }) ?? true {
                 tilesCenter = loc
-                tiles.prefetch([loc.coordinate], radius: 1500, dark: Self.isDark)
+                tiles.prefetch([loc.coordinate], radius: 1500, dark: isDark)
             }
             tiles.pump()
         }
@@ -356,7 +392,7 @@ final class NavigationEngine: ObservableObject {
             // 2D only: the tiles are flat, so 3D falls back to direction-up while locked.
             let anchor = CGPoint(x: 0.5, y: mapMode == .northUp ? 0.5 : puckTarget)
             let meters = cameraDistance(speedKmh: speedKmh, tilted: false) * metersPerDistance
-            let dark = Self.isDark
+            let dark = isDark
             composeQueue.async { [weak self] in
                 guard let self else { return }
                 let image = self.tiles.compose(size: mapRect.size, rider: rider, heading: heading, metersTall: meters,
@@ -374,7 +410,7 @@ final class NavigationEngine: ObservableObject {
         options.size = mapRect.size
         options.scale = 1
         let tilted = mapMode == .tilted3D
-        MapTileCache.style(options, dark: Self.isDark, realistic: tilted)
+        MapTileCache.style(options, dark: isDark, realistic: tilted)
         let distance = cameraDistance(speedKmh: speedKmh, tilted: tilted)
         // Look ahead so the rider sits in the lower part of the map, facing the road.
         let ahead = mapMode == .northUp ? 0 : distance * lookAhead
