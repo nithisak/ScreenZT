@@ -262,7 +262,7 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $tab) {
             NavigationStack { HomeView(model: model, nav: model.nav, music: model.music, tab: $tab) }
-                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tabItem { Label(String(localized: "tab.home", defaultValue: "Home"), systemImage: "house.fill") }
                 .tag(AppTab.home)
             NavigationTab(model: model, nav: model.nav, music: model.music)
                 .tabItem { Label("Navigation", systemImage: "location.north.line.fill") }

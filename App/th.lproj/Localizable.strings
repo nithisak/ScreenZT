@@ -1,7 +1,9 @@
 /* ScreenZT — Thai UI. Keys are the English text used in the code. */
 
 /* Tabs */
-"Home" = "หน้าหลัก";
+"tab.home" = "หน้าหลัก";
+/* The saved place, not the tab. */
+"Home" = "บ้าน";
 "Navigation" = "นำทาง";
 "Media" = "เพลง";
 "Settings" = "ตั้งค่า";

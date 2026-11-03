@@ -603,7 +603,7 @@ struct StatusView: View {
         HStack {
             Text(title)
             Spacer()
-            Text(LocalizedStringKey(value)).foregroundStyle(.secondary)
+            Text(verbatim: Bundle.main.localizedString(forKey: value, value: value, table: nil)).foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
     }
