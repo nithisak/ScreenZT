@@ -373,9 +373,8 @@ final class NavigationEngine: ObservableObject {
         let options = MKMapSnapshotter.Options()
         options.size = mapRect.size
         options.scale = 1
-        options.traitCollection = UITraitCollection(userInterfaceStyle: Self.isDark ? .dark : .light)
-        options.pointOfInterestFilter = .excludingAll
         let tilted = mapMode == .tilted3D
+        MapTileCache.style(options, dark: Self.isDark, realistic: tilted)
         let distance = cameraDistance(speedKmh: speedKmh, tilted: tilted)
         // Look ahead so the rider sits in the lower part of the map, facing the road.
         let ahead = mapMode == .northUp ? 0 : distance * lookAhead
@@ -408,10 +407,10 @@ final class NavigationEngine: ObservableObject {
                 for c in coordinates.dropFirst() { path.addLine(to: snapshot.point(for: c)) }
                 path.lineJoinStyle = .round
                 path.lineCapStyle = .round
-                path.lineWidth = 11
+                path.lineWidth = 16
                 UIColor.white.withAlphaComponent(0.9).setStroke()
                 path.stroke()
-                path.lineWidth = 7
+                path.lineWidth = 11
                 UIColor(red: 0, green: 229 / 255, blue: 229 / 255, alpha: 1).setStroke()   // ScreenZT cyan
                 path.stroke()
             }
@@ -495,9 +494,9 @@ final class NavigationEngine: ObservableObject {
     /// Camera distance in metres: closer when slow, and zooming in as a turn comes up,
     /// like a car navigator.
     private func cameraDistance(speedKmh: Double, tilted: Bool) -> CLLocationDistance {
-        var d = tilted ? max(300, min(1000, speedKmh * 10)) : max(250, min(900, speedKmh * 9))
+        var d = tilted ? max(450, min(1100, speedKmh * 11)) : max(400, min(1000, speedKmh * 10))
         if let toTurn = liveNav?.distanceToTurn, toTurn < 400 {
-            d = min(d, max(tilted ? 220 : 180, toTurn * 1.4))
+            d = min(d, max(tilted ? 320 : 280, toTurn * 1.4))
         }
         return d
     }

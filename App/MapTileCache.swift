@@ -10,7 +10,16 @@ import UIKit
 final class MapTileCache {
     struct Key: Hashable {
         let x: Int, y: Int, dark: Bool
-        var file: String { "z\(MapTileCache.zoom)-\(x)-\(y)-\(dark ? "d" : "l").jpg" }
+        var file: String { "v2-z\(MapTileCache.zoom)-\(x)-\(y)-\(dark ? "d" : "l").jpg" }
+    }
+
+    /// The dash map look, shared by live snapshots and cached tiles: muted colours so the
+    /// route stands out on the small TFT, no POIs, flat buildings unless 3D.
+    static func style(_ options: MKMapSnapshotter.Options, dark: Bool, realistic: Bool = false) {
+        let config = MKStandardMapConfiguration(elevationStyle: realistic ? .realistic : .flat, emphasisStyle: .muted)
+        config.pointOfInterestFilter = .excludingAll
+        options.preferredConfiguration = config
+        options.traitCollection = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
     }
 
     /// Zoom 16 at 512 px gives about 1.2 m per pixel, close to the dash's own scale.
@@ -89,8 +98,7 @@ final class MapTileCache {
         options.mapRect = MKMapRect(x: Double(key.x) * t, y: Double(key.y) * t, width: t, height: t)
         options.size = CGSize(width: Self.tilePixels, height: Self.tilePixels)
         options.scale = 1
-        options.traitCollection = UITraitCollection(userInterfaceStyle: key.dark ? .dark : .light)
-        options.pointOfInterestFilter = .excludingAll
+        Self.style(options, dark: key.dark)
         let url = dir.appendingPathComponent(key.file)
         MKMapSnapshotter(options: options).start(with: .global(qos: .utility)) { [weak self] snapshot, error in
             let ok = snapshot?.image.jpegData(compressionQuality: 0.75).map { (try? $0.write(to: url)) != nil } ?? false
@@ -207,10 +215,10 @@ final class MapTileCache {
             }
             path.lineJoinStyle = .round
             path.lineCapStyle = .round
-            path.lineWidth = 11 / scale
+            path.lineWidth = 16 / scale
             UIColor.white.withAlphaComponent(0.9).setStroke()
             path.stroke()
-            path.lineWidth = 7 / scale
+            path.lineWidth = 11 / scale
             UIColor(red: 0, green: 229 / 255, blue: 229 / 255, alpha: 1).setStroke()   // ScreenZT cyan
             path.stroke()
         }
