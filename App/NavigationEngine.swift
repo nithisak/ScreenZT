@@ -39,8 +39,18 @@ final class NavigationEngine: ObservableObject {
     private var lastReroute = Date.distantPast
     private var routing = false
     private var snapshotting = false
+    private var snapshotStarted = Date.distantPast
+    /// Bumped when a stuck snapshot is abandoned, so its late result is ignored.
+    private var snapshotGeneration = 0
     private var lastSnapshot: (time: Date, location: CLLocation)?
     private var snapshotFailed = false
+    /// Snapshots need the GPU, which iOS denies in the background; locked, the map is
+    /// composed from tiles cached while the app was open.
+    private let tiles = MapTileCache()
+    private var tilesCenter: CLLocation?
+    private var routeCoordinates: [CLLocationCoordinate2D] = []
+    private var drawingOffline = false
+    private let composeQueue = DispatchQueue(label: "screenzt.map.compose", qos: .userInitiated)
     private var lastHeading: CLLocationDirection = 0
     /// Camera look-ahead as a fraction of camera distance, tuned per snapshot so the rider
     /// puck settles near `puckTarget` of the map height (clear of the bottom trip pill).
@@ -67,7 +77,10 @@ final class NavigationEngine: ObservableObject {
         }
     }
 
-    init(state: DashState) { self.state = state }
+    init(state: DashState) {
+        self.state = state
+        tiles.onLog = { [weak self] text in self?.onLog?(text) }
+    }
 
     func search() {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -179,6 +192,7 @@ final class NavigationEngine: ObservableObject {
         if destination != nil { onLog?("Navigation stopped") }
         destination = nil
         route = nil
+        routeCoordinates = []
         summary = ""
         lastSnapshot = nil
         state.update { $0.nav = nil }
@@ -215,6 +229,11 @@ final class NavigationEngine: ObservableObject {
             self.onLog?("Route \(DashRenderer.distanceText(route.distance)), \(Int(route.expectedTravelTime / 60)) min, \(route.steps.count) steps")
             self.route = route
             self.routeLine = route.polyline
+            self.routeCoordinates = Self.coordinates(of: route.polyline)
+            self.routeCursor = 0
+            self.publishedCursor = 0
+            // Cache the map along the whole route in case the phone is locked for the ride.
+            self.tiles.prefetch(self.routeCoordinates, radius: 1300, dark: Self.isDark)
             self.stepIndex = 0
             self.summary = "\(DashRenderer.distanceText(route.distance)) · \(Int(route.expectedTravelTime / 60)) min"
             self.lastSnapshot = nil
@@ -265,41 +284,85 @@ final class NavigationEngine: ObservableObject {
 
     // MARK: - Map snapshots (heading-up, route drawn on top)
 
+    private static var isDark: Bool {
+        let hour = Calendar.current.component(.hour, from: Date())
+        return hour >= 18 || hour < 6
+    }
+
     private func refreshMap(_ loc: CLLocation) {
         let snap = state.snapshot
+        let background = UIApplication.shared.applicationState == .background
+        if background {
+            if !drawingOffline { drawingOffline = true; onLog?("Phone locked: drawing the map from cached tiles") }
+        } else {
+            drawingOffline = false
+            if tilesCenter.map({ loc.distance(from: $0) > 1500 }) ?? true {
+                tilesCenter = loc
+                tiles.prefetch([loc.coordinate], radius: 2500, dark: Self.isDark)
+            }
+            tiles.pump()
+        }
+        // A snapshot started just before the phone locked may never call back.
+        if snapshotting, Date().timeIntervalSince(snapshotStarted) > 8 {
+            snapshotting = false
+            snapshotGeneration += 1
+        }
         guard !snapshotting else { return }
         // Refresh often only when moving quickly; parked or slow riding needs far fewer snapshots.
-        let interval: TimeInterval = max(0, loc.speed) * 3.6 > 15 ? 1.5 : 4
+        // Cached-tile maps are cheap, so they follow every GPS fix.
+        let nearTurn = (liveNav?.distanceToTurn ?? .greatestFiniteMagnitude) < 400
+        let interval: TimeInterval = background ? 0.8 : max(0, loc.speed) * 3.6 > 15 || nearTurn ? 1.5 : 4
         if let last = lastSnapshot, Date().timeIntervalSince(last.time) < interval,
-           loc.distance(from: last.location) < 15 { return }
+           loc.distance(from: last.location) < (background ? 3 : 15) { return }
         snapshotting = true
+        snapshotStarted = Date()
         lastSnapshot = (Date(), loc)
+        let generation = snapshotGeneration
 
         let mapRect = DashRenderer.rects(frame: snap.frameSize, layout: snap.layout).map
         // Music-only layout has no map to draw.
         guard mapRect.width > 10, mapRect.height > 10 else { snapshotting = false; return }
+        let speedKmh = max(0, loc.speed) * 3.6
+        let heading = mapMode == .northUp ? 0 : mapHeading(loc, speedKmh: speedKmh)
+        let coordinates = routeAhead(loc)
+        let rider = loc.coordinate
+
+        if background {
+            // 2D only: the tiles are flat, so 3D falls back to direction-up while locked.
+            let anchor = CGPoint(x: 0.5, y: mapMode == .northUp ? 0.5 : puckTarget)
+            let meters = cameraDistance(speedKmh: speedKmh, tilted: false)
+            let dark = Self.isDark
+            composeQueue.async { [weak self] in
+                guard let self else { return }
+                let image = self.tiles.compose(size: mapRect.size, rider: rider, heading: heading, metersTall: meters,
+                                               anchor: anchor, route: coordinates, dark: dark)
+                DispatchQueue.main.async {
+                    guard generation == self.snapshotGeneration else { return }
+                    self.snapshotting = false
+                    if let image { self.state.update { $0.map = image; $0.mapAnchor = anchor } }
+                }
+            }
+            return
+        }
+
         let options = MKMapSnapshotter.Options()
         options.size = mapRect.size
         options.scale = 1
-        let hour = Calendar.current.component(.hour, from: Date())
-        options.traitCollection = UITraitCollection(userInterfaceStyle: hour >= 18 || hour < 6 ? .dark : .light)
+        options.traitCollection = UITraitCollection(userInterfaceStyle: Self.isDark ? .dark : .light)
         options.pointOfInterestFilter = .excludingAll
-        let speedKmh = max(0, loc.speed) * 3.6
-        let heading = mapMode == .northUp ? 0 : mapHeading(loc, speedKmh: speedKmh)
         let tilted = mapMode == .tilted3D
-        let distance = tilted ? max(450, min(1800, speedKmh * 16)) : max(350, min(1600, speedKmh * 14))
+        let distance = cameraDistance(speedKmh: speedKmh, tilted: tilted)
         // Look ahead so the rider sits in the lower part of the map, facing the road.
         let ahead = mapMode == .northUp ? 0 : distance * lookAhead
         options.camera = MKMapCamera(lookingAtCenter: Self.offset(loc.coordinate, meters: ahead, bearing: heading),
-                                     fromDistance: distance, pitch: tilted ? 55 : 0, heading: heading)
-        let rider = loc.coordinate
+                                     fromDistance: distance, pitch: tilted ? 62 : 0, heading: heading)
         let tuneLookAhead = mapMode != .northUp
-        let coordinates = route.map { Self.coordinates(of: $0.polyline) } ?? []
 
         MKMapSnapshotter(options: options).start(with: .global(qos: .userInitiated)) { [weak self] snapshot, error in
             guard let self else { return }
             guard let snapshot else {
                 DispatchQueue.main.async {
+                    guard generation == self.snapshotGeneration else { return }
                     self.snapshotting = false
                     if !self.snapshotFailed { self.onLog?("Map snapshot failed: \(error?.localizedDescription ?? "?")") }
                     self.snapshotFailed = true
@@ -328,8 +391,11 @@ final class NavigationEngine: ObservableObject {
             let p = snapshot.point(for: rider)
             let anchor = CGPoint(x: size.width > 0 ? p.x / size.width : 0.5,
                                  y: size.height > 0 ? p.y / size.height : 0.5)
-            self.state.update { $0.map = image.cgImage; $0.mapAnchor = anchor }
             DispatchQueue.main.async {
+                guard generation == self.snapshotGeneration else { return }
+                // A snapshot that finished after the phone locked would jump the map back.
+                guard UIApplication.shared.applicationState != .background else { self.snapshotting = false; return }
+                self.state.update { $0.map = image.cgImage; $0.mapAnchor = anchor }
                 self.snapshotting = false
                 self.snapshotFailed = false
                 // Nudge the look-ahead so the puck converges on the target height.
@@ -345,6 +411,52 @@ final class NavigationEngine: ObservableObject {
             }
         }
     }
+
+    /// Camera distance in metres: closer when slow, and zooming in as a turn comes up,
+    /// like a car navigator.
+    private func cameraDistance(speedKmh: Double, tilted: Bool) -> CLLocationDistance {
+        var d = tilted ? max(300, min(1000, speedKmh * 10)) : max(250, min(900, speedKmh * 9))
+        if let toTurn = liveNav?.distanceToTurn, toTurn < 400 {
+            d = min(d, max(tilted ? 220 : 180, toTurn * 1.4))
+        }
+        return d
+    }
+
+    /// The route from the rider's position onward, so road already ridden drops off the map.
+    private func routeAhead(_ loc: CLLocation) -> [CLLocationCoordinate2D] {
+        let pts = routeCoordinates.map(MKMapPoint.init)
+        guard pts.count > 1 else { return routeCoordinates }
+        let p = MKMapPoint(loc.coordinate)
+        func nearest(_ range: ClosedRange<Int>) -> (distance: Double, index: Int, point: MKMapPoint) {
+            var best = (distance: Double.greatestFiniteMagnitude, index: range.lowerBound, point: pts[range.lowerBound])
+            for i in range {
+                let a = pts[i], b = pts[i + 1]
+                let dx = b.x - a.x, dy = b.y - a.y
+                let len2 = dx * dx + dy * dy
+                let t = len2 > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0
+                let q = MKMapPoint(x: a.x + t * dx, y: a.y + t * dy)
+                let d = p.distance(to: q)
+                if d < best.distance { best = (d, i, q) }
+            }
+            return best
+        }
+        let last = pts.count - 2
+        // Usually the rider is a few points past the last match; search the whole route otherwise.
+        var best = nearest(max(0, routeCursor - 5)...min(last, routeCursor + 300))
+        if best.distance > 150 { best = nearest(0...last) }
+        // Off the route: keep the whole remaining line until the reroute arrives.
+        guard best.distance < 150 else { return Array(routeCoordinates[min(routeCursor, routeCoordinates.count - 1)...]) }
+        routeCursor = best.index
+        let ahead = [best.point.coordinate] + routeCoordinates[(best.index + 1)...]
+        // The phone's map shows the same trimmed line; republish only when it has moved on a bit.
+        if best.index - publishedCursor >= 3 || best.index < publishedCursor {
+            publishedCursor = best.index
+            routeLine = MKPolyline(coordinates: ahead, count: ahead.count)
+        }
+        return ahead
+    }
+    private var routeCursor = 0
+    private var publishedCursor = 0
 
     /// Which way the map faces. GPS course is only valid while moving, so when parked use the
     /// direction of the route ahead (if navigating) or the last course ridden.
