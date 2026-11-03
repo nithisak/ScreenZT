@@ -9,7 +9,9 @@ import VideoToolbox
 /// (SPS/PPS before IDR), which the dash requests with media cmd 114.
 final class H264TestEncoder {
     var onAccessUnit: ((Data) -> Void)?
+    var onLog: ((String) -> Void)?
     private var session: VTCompressionSession?
+    private var lastFailure: OSStatus = noErr
     private var timer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "ridescreen.encoder")
     private var frameIndex: Int64 = 0
@@ -19,9 +21,18 @@ final class H264TestEncoder {
     func start(width w: Int, height h: Int) throws {
         stop()
         width = w; height = h; frameIndex = 0
+        session = try makeSession()
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now(), repeating: .milliseconds(100))
+        t.setEventHandler { [weak self] in self?.encodeOne() }
+        timer = t
+        t.resume()
+    }
+
+    private func makeSession() throws -> VTCompressionSession {
         var newSession: VTCompressionSession?
         let status = VTCompressionSessionCreate(allocator: kCFAllocatorDefault,
-                                                width: Int32(w), height: Int32(h),
+                                                width: Int32(width), height: Int32(height),
                                                 codecType: kCMVideoCodecType_H264,
                                                 encoderSpecification: nil,
                                                 imageBufferAttributes: nil,
@@ -30,7 +41,6 @@ final class H264TestEncoder {
                                                 refcon: Unmanaged.passUnretained(self).toOpaque(),
                                                 compressionSessionOut: &newSession)
         guard status == noErr, let newSession else { throw EncoderError.setup(status) }
-        session = newSession
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ProfileLevel,
@@ -42,13 +52,10 @@ final class H264TestEncoder {
         VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
                              value: NSNumber(value: 10))
         guard VTCompressionSessionPrepareToEncodeFrames(newSession) == noErr else {
+            VTCompressionSessionInvalidate(newSession)
             throw EncoderError.prepare
         }
-        let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now(), repeating: .milliseconds(100))
-        t.setEventHandler { [weak self] in self?.encodeOne() }
-        timer = t
-        t.resume()
+        return newSession
     }
 
     func requestKeyframe() {
@@ -69,7 +76,12 @@ final class H264TestEncoder {
                                                      frameProperties: force,
                                                      sourceFrameRefcon: nil,
                                                      infoFlagsOut: &flags)
-        if status == noErr { frameIndex += 1 }
+        if status == noErr { frameIndex += 1; lastFailure = noErr; return }
+        // iOS can invalidate hardware encoder sessions while the app is backgrounded.
+        if status != lastFailure { onLog?("H.264 encode failed (\(status)); recreating encoder"); lastFailure = status }
+        VTCompressionSessionInvalidate(s)
+        session = try? makeSession()
+        forceKeyframeNext = true
     }
 
     private func drawFrame() -> CVPixelBuffer? {

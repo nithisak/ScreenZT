@@ -85,6 +85,10 @@ Xcode on macOS. Simulator runs cannot test motorcycle Wi-Fi or hardware reliably
 7. Record a sanitized log and the bike model/firmware version. **Do not share raw
    QR codes, SSID passwords, serial numbers, HUID, or personal network details.**
 
+Background: while a test is running the app holds location updates (UIBackgroundModes: location)
+so iOS keeps it alive when you switch apps or lock the screen; allow Location when asked.
+The screen auto-lock is disabled while streaming.
+
 Safety: Test while parked. The app does not read true vehicle speed, RPM, warnings,
 or use the bike firmware. Do not depend on this test app for navigation or safety.
 

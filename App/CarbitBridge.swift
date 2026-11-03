@@ -23,6 +23,9 @@ final class CarbitBridge {
     private var encoder: H264TestEncoder?
     private var frames: [Data] = []
     private var waiters: [NWConnection] = []
+    private var lastKeyframe: Data?
+    private var lastFrameAt = DispatchTime.now()
+    private var stallTimer: DispatchSourceTimer?
     private var width = 800
     private var height = 384
     private var isRunning = false
@@ -331,9 +334,13 @@ final class CarbitBridge {
                 source.onAccessUnit = { [weak self] frame in
                     self?.queue.async { [weak self] in self?.gotEncodedFrame(frame) }
                 }
+                source.onLog = { [weak self] msg in
+                    self?.queue.async { [weak self] in self?.report(msg) }
+                }
                 do {
                     try source.start(width: width, height: height)
                     encoder = source
+                    startStallTimer()
                     report("H.264 test encoder started")
                 } catch { report("H.264 encoder failed: \(error)") }
             }
@@ -355,11 +362,28 @@ final class CarbitBridge {
     }
 
     private func gotEncodedFrame(_ frame: Data) {
+        lastFrameAt = .now()
+        // Keyframe AUs start with SPS (NAL type 7) after the Annex-B start code.
+        if frame.count > 4, frame[frame.startIndex + 4] & 0x1f == 7 { lastKeyframe = frame }
         if !waiters.isEmpty { sendRawFrame(frame, to: waiters.removeFirst()) }
         else {
             frames.append(frame)
             if frames.count > 8 { frames.removeFirst() }
         }
+    }
+    /// If the encoder stalls (e.g. while backgrounded), answer pending 114 requests with the
+    /// last keyframe so the dash keeps the stream open instead of timing out.
+    private func startStallTimer() {
+        stallTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1, repeating: .milliseconds(250))
+        timer.setEventHandler { [weak self] in
+            guard let self, !self.waiters.isEmpty, let keyframe = self.lastKeyframe,
+                  DispatchTime.now() > self.lastFrameAt + .milliseconds(500) else { return }
+            self.lastFrameAt = .now()
+            self.sendRawFrame(keyframe, to: self.waiters.removeFirst())
+        }
+        timer.resume(); stallTimer = timer
     }
     private func sendRawFrame(_ frame: Data, to conn: NWConnection) {
         guard frame.count < 5_000_000 else { return }
@@ -397,6 +421,8 @@ final class CarbitBridge {
         carData = nil; carCtrl = nil
         frames.removeAll(); waiters.removeAll()
         encoder?.stop(); encoder = nil
+        stallTimer?.cancel(); stallTimer = nil
+        lastKeyframe = nil
         rsa = nil
         channel = ""
         report("Stopped")

@@ -10,17 +10,22 @@ final class BridgeModel: ObservableObject {
     @Published var status = "Not connected"
     @Published var wifiStatus = "Not joined"
     private let bridge = CarbitBridge()
+    private let keeper = BackgroundKeeper()
 
     init() {
         bridge.event = { [weak self] text in
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                let clock = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-                self.logLines.append("[\(clock)] \(text)")
-                if self.logLines.count > 250 { self.logLines.removeFirst() }
-                self.status = text
-            }
+            DispatchQueue.main.async { [weak self] in self?.note(text) }
         }
+        keeper.onLog = { [weak self] text in
+            DispatchQueue.main.async { [weak self] in self?.note(text) }
+        }
+    }
+
+    func note(_ text: String) {
+        let clock = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+        logLines.append("[\(clock)] \(text)")
+        if logLines.count > 250 { logLines.removeFirst() }
+        status = text
     }
 
     func parseQRCode() {
@@ -54,13 +59,22 @@ final class BridgeModel: ObservableObject {
             }
         }
     }
-    func connect() { bridge.start(manualBikeIP: manualHost) }
-    func disconnect() { bridge.stop() }
+    func connect() {
+        keeper.start()
+        UIApplication.shared.isIdleTimerDisabled = true
+        bridge.start(manualBikeIP: manualHost)
+    }
+    func disconnect() {
+        bridge.stop()
+        keeper.stop()
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
 }
 
 struct ContentView: View {
     @StateObject private var model = BridgeModel()
     @State private var scannerOpen = false
+    @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -148,6 +162,7 @@ struct ContentView: View {
             .preferredColorScheme(.dark)
             .navigationTitle("RideScreen iOS PoC")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: scenePhase) { _, phase in model.note("App phase: \(phase)") }
             .sheet(isPresented: $scannerOpen) {
                 QRScannerView(onCode: { code in
                     model.qrInput = code

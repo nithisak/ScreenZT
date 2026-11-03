@@ -34,6 +34,9 @@ targets:
         NSLocalNetworkUsageDescription: 'Connect to your own motorcycle dashboard over local Wi-Fi.'
         NSBonjourServices:
           - _EasyConn._tcp
+        NSLocationWhenInUseUsageDescription: 'Keeps the bike display streaming while RideScreen is in the background or the screen is locked.'
+        UIBackgroundModes:
+          - location
         UIRequiresPersistentWiFi: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
