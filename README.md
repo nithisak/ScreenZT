@@ -1,2 +1,124 @@
-# ScreenZT
-Screen
+# RideScreen iOS PoC — Zontes 150X / EasyConn
+
+**Status: experimental source code, NOT a verified working Zontes app.**
+
+This repository is the first implementation milestone toward an iOS counterpart of
+[RideScreen AA](https://github.com/mgb1982/ridescreen-aa): a *native iPhone* app that
+attempts to talk to an EasyConn / Carbit motorcycle TFT over Wi-Fi.
+
+The goal of version 0.1 is deliberately narrow:
+
+1. Parse the Carbit pairing QR containing `ssid`, `pwd`, `action`, `modelid`.
+2. Request that iOS joins the motorcycle's Wi-Fi network (AP mode only).
+3. Listen for incoming PXC and media connections on TCP ports **10922, 10921, 10920**.
+4. Discover `_EasyConn._tcp` or use an operator-entered bike IP at port **10930**.
+5. Probe, handshake (including ephemeral RSA), acknowledge capture configuration.
+6. Generate a moving test image, encode H.264, deliver Annex-B access units when
+   the motorcycle sends `REQ_RV_DATA_NEXT (114)`.
+7. Show diagnostic logs for actual on-bike testing.
+
+**This does NOT yet include:** Android Auto, CarPlay, MapKit navigation, music,
+real turn-by-turn directions, automatic reconnection, touch injection, and locked-screen
+streaming. It does not modify the bike's ECU, firmware, or original instrument cluster.
+
+## What has been tested
+
+- ✅ `Core` Swift package: four local tests passed on Linux Swift 6.2.1.
+- 🟡 Native iOS code authored, **not compiled using Xcode in this environment**.
+- ⬜ CI macOS simulator compilation: must run GitHub Actions on your repository.
+- ⬜ Actual iPhone → Zontes 150X handshake: untested.
+- ⬜ Actual bike H.264 output: untested.
+- ⬜ Locked-screen use: not expected with this foreground-only implementation.
+
+## Windows workflow (no personal Mac required)
+
+1. Extract this archive and open the folder in VS Code (Swift code, XcodeGen config).
+2. Create a private GitHub repository; upload **all files** keeping `.github/workflows` intact.
+3. Go to **Actions → Build iOS Proof of Concept → Run workflow**.
+4. CI installs XcodeGen on a GitHub-hosted macOS runner, generates the Xcode project,
+   executes the pure Swift tests and attempts an **unsigned iOS Simulator build**.
+5. If the build succeeds, download the `RideScreenIOS-simulator-unsigned` artifact.
+   This is **NOT an iPhone-installable IPA**.
+6. To sign, distribute and install on a physical iPhone for actual vehicle tests,
+   set up Apple Developer signing and a macOS Xcode build environment (owned/rented
+   or suitable cloud signing service). Provisioning and certificates are not included.
+
+### Optional local testing
+
+From a terminal with Swift >= 5.9:
+
+```bash
+cd Core
+swift test
+```
+
+You can edit the iOS Swift files on Windows, but full iOS SDK compilation requires
+Xcode on macOS. Simulator runs cannot test motorcycle Wi-Fi or hardware reliably.
+
+## How to run on an actual bike (only once device signing is configured)
+
+1. Put the Zontes dashboard on the official EasyConn/MotoPlay pairing QR screen.
+2. In RideScreen iOS PoC, scan the bike's Carbit QR or paste the QR URL.
+3. Tap **Join bike Wi-Fi** and approve iOS's permission prompt.
+   - `action=128` (bike joins phone hotspot) is **NOT supported yet**.
+   - Pure Wi-Fi Direct pairing is **NOT supported** by this build.
+4. Tap **Start PXC + video test**. Leave bike IP blank for Bonjour discovery;
+   if Bonjour does not find the bike, enter its **actual** Wi-Fi gateway IP.
+5. Expect logs in sequence:
+   `Listening :10922/21/20`, `Probe accepted`, `Bike connected :10922`,
+   `CAR_CTRL`, `CLIENT_INFO`, `CHECK_SN`, `Capture config`, `Media start`, `H264`.
+6. If the bike displays the moving stripes, **the initial PXC/H.264 objective passed**.
+7. Record a sanitized log and the bike model/firmware version. **Do not share raw
+   QR codes, SSID passwords, serial numbers, HUID, or personal network details.**
+
+Safety: Test while parked. The app does not read true vehicle speed, RPM, warnings,
+or use the bike firmware. Do not depend on this test app for navigation or safety.
+
+## Architecture
+
+```
+SwiftUI app
+   ├── QRScannerView (AVFoundation)
+   ├── BikeWiFi (NEHotspotConfigurationManager)
+   └── CarbitBridge (Network.framework)
+          ├── Bonjour `_EasyConn._tcp` → bike :10930 probe
+          ├── NWListener :10922 → PXC handshake & RSA
+          ├── NWListener :10921 → media control
+          ├── NWListener :10920 → media frame pull
+          └── H264TestEncoder (VideoToolbox)
+                └── moving BGRA test pattern → H.264 Annex-B frames
+```
+
+`Core` is a standalone Swift package with byte-framing, TCP stream parsers, media
+request codecs, classic Carbit QR decoding and unit tests. It can be tested without
+Apple SDKs.
+
+## Known engineering gaps (priority)
+
+1. **Xcode compile verification** must happen first. Fix any API signature issues
+   using CI logs (the core Linux tests are not sufficient).
+2. **150X pairing mode:** the screenshot/report establishes Android RideScreen AA
+   compatibility, but the specific QR/mode may vary. A phone-hosted-hotspot QR
+   requires a different workflow; iOS cannot be assumed to programmatically create
+   an arbitrary hotspot.
+3. **Wire compatibility:** PXC handshake may require different `CLIENT_INFO`
+   fields, timing, or media stream behaviors depending on dash firmware.
+4. **H.264:** The sample emits 10 fps moving test frames. Confirm 150X accepts the
+   codec level, timestamp and raw Annex-B access-unit framing. Tune if needed.
+5. **Clock caution:** Only the 21340 model/channel receives an OEM-like query-time
+   JSON response. Other dashboard variants are not validated.
+6. **Security:** The old Carbit interoperability handshake uses RSA-1024 and raw
+   RSA private-key operation on HUID. This is legacy compatibility, not modern
+   authentication. No secrets are uploaded; the in-memory RSA key is ephemeral.
+7. **Background execution:** iOS does not generally allow perpetual custom H.264
+   streaming while the phone is locked. The proof-of-concept is foreground-only.
+8. **Commercial distribution:** audit original project AGPL obligations and
+   license notices before adapting or shipping code.
+
+## Licensing
+
+Project source is released under **AGPL-3.0-or-later**, matching the protocol source
+in [RideScreen AA](https://github.com/mgb1982/ridescreen-aa) and OpenCfMoto.
+Third-party `attaswift/BigInt` is MIT-licensed and fetched via Swift Package Manager.
+This is an independent experimental implementation and is not affiliated with
+Zontes, CFMoto, Carbit, Google or Apple.

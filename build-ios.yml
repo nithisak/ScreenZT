@@ -1,0 +1,35 @@
+name: Build iOS Proof of Concept
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Test platform-independent PXC parser
+        run: swift test --package-path Core
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Compile iOS Simulator app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project RideScreenIOS.xcodeproj \
+            -scheme RideScreenIOS \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Upload simulator app
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RideScreenIOS-simulator-unsigned
+          path: build/Build/Products/Debug-iphonesimulator/RideScreenIOS.app
+          if-no-files-found: error

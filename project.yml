@@ -1,0 +1,56 @@
+name: RideScreenIOS
+options:
+  minimumXcodeGenVersion: 2.39.0
+  bundleIdPrefix: dev.ridescreen.poc
+  deploymentTarget:
+    iOS: '17.0'
+packages:
+  PXCWire:
+    path: Core
+  BigInt:
+    url: https://github.com/attaswift/BigInt.git
+    from: 5.7.0
+targets:
+  RideScreenIOS:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ridescreen.poc.ios
+        SWIFT_VERSION: '5.9'
+        IPHONEOS_DEPLOYMENT_TARGET: '17.0'
+        TARGETED_DEVICE_FAMILY: '1'
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_USER_SCRIPT_SANDBOXING: 'YES'
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: RideScreen iOS PoC
+        CFBundleShortVersionString: '0.1.0'
+        CFBundleVersion: '1'
+        NSCameraUsageDescription: 'Scan the EasyConn pairing QR code displayed by your motorcycle.'
+        NSLocalNetworkUsageDescription: 'Connect to your own motorcycle dashboard over local Wi-Fi.'
+        NSBonjourServices:
+          - _EasyConn._tcp
+        UIRequiresPersistentWiFi: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UILaunchScreen: {}
+    entitlements:
+      path: App/RideScreen.entitlements
+      properties:
+        com.apple.developer.networking.HotspotConfiguration: true
+    dependencies:
+      - package: PXCWire
+      - package: BigInt
+schemes:
+  RideScreenIOS:
+    build:
+      targets:
+        RideScreenIOS: all
+    run:
+      config: Debug
+    archive:
+      config: Release

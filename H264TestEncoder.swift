@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+import CoreGraphics
+import CoreVideo
+import CoreMedia
+import VideoToolbox
+
+/// Encodes a real animated test card. The resulting data is raw Annex-B H.264
+/// (SPS/PPS before IDR), which the dash requests with media cmd 114.
+final class H264TestEncoder {
+    var onAccessUnit: ((Data) -> Void)?
+    private var session: VTCompressionSession?
+    private var timer: DispatchSourceTimer?
+    private let queue = DispatchQueue(label: "ridescreen.encoder")
+    private var frameIndex: Int64 = 0
+    private var width = 800
+    private var height = 384
+
+    func start(width w: Int, height h: Int) throws {
+        stop()
+        width = w; height = h; frameIndex = 0
+        var newSession: VTCompressionSession?
+        let status = VTCompressionSessionCreate(allocator: kCFAllocatorDefault,
+                                                width: Int32(w), height: Int32(h),
+                                                codecType: kCMVideoCodecType_H264,
+                                                encoderSpecification: nil,
+                                                imageBufferAttributes: nil,
+                                                compressedDataAllocator: nil,
+                                                outputCallback: Self.compressionCallback,
+                                                refcon: Unmanaged.passUnretained(self).toOpaque(),
+                                                compressionSessionOut: &newSession)
+        guard status == noErr, let newSession else { throw EncoderError.setup(status) }
+        session = newSession
+        VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+        VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
+        VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ProfileLevel,
+                             value: kVTProfileLevel_H264_Baseline_AutoLevel)
+        VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_AverageBitRate,
+                             value: NSNumber(value: 1_200_000))
+        VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_ExpectedFrameRate,
+                             value: NSNumber(value: 10))
+        VTSessionSetProperty(newSession, key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
+                             value: NSNumber(value: 10))
+        guard VTCompressionSessionPrepareToEncodeFrames(newSession) == noErr else {
+            throw EncoderError.prepare
+        }
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now(), repeating: .milliseconds(100))
+        t.setEventHandler { [weak self] in self?.encodeOne() }
+        timer = t
+        t.resume()
+    }
+
+    func requestKeyframe() {
+        queue.async { [weak self] in self?.forceKeyframeNext = true }
+    }
+    private var forceKeyframeNext = true
+
+    private func encodeOne() {
+        guard let s = session, let frame = drawFrame() else { return }
+        let time = CMTime(value: frameIndex, timescale: 10)
+        let force: CFDictionary? = forceKeyframeNext
+            ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
+        forceKeyframeNext = false
+        var flags = VTEncodeInfoFlags()
+        let status = VTCompressionSessionEncodeFrame(s, imageBuffer: frame,
+                                                     presentationTimeStamp: time,
+                                                     duration: CMTime(value: 1, timescale: 10),
+                                                     frameProperties: force,
+                                                     sourceFrameRefcon: nil,
+                                                     infoFlagsOut: &flags)
+        if status == noErr { frameIndex += 1 }
+    }
+
+    private func drawFrame() -> CVPixelBuffer? {
+        let attrs: [String: Any] = [
+            kCVPixelBufferCGImageCompatibilityKey as String: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:]
+        ]
+        var out: CVPixelBuffer?
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height,
+                                  kCVPixelFormatType_32BGRA, attrs as CFDictionary, &out) == kCVReturnSuccess,
+              let out else { return nil }
+        CVPixelBufferLockBaseAddress(out, [])
+        defer { CVPixelBufferUnlockBaseAddress(out, []) }
+        guard let data = CVPixelBufferGetBaseAddress(out),
+              let ctx = CGContext(data: data, width: width, height: height,
+                                  bitsPerComponent: 8,
+                                  bytesPerRow: CVPixelBufferGetBytesPerRow(out),
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue |
+                                              CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }
+        ctx.setFillColor(CGColor(red: 0.035, green: 0.07, blue: 0.12, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.setFillColor(CGColor(red: 0.1, green: 0.7, blue: 0.95, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: 13))
+        let percent = CGFloat((frameIndex / 10) % 10) / 10
+        ctx.fill(CGRect(x: CGFloat(width) * 0.06, y: CGFloat(height) * 0.19,
+                        width: CGFloat(width) * (0.20 + percent * 0.55), height: 20))
+        // Visible coded test pattern: stripes move at 10 fps; no network or map needed.
+        for i in 0..<9 {
+            let x = CGFloat((i * 105 + Int(frameIndex * 6)) % max(width, 1))
+            ctx.setFillColor(CGColor(red: 0.15, green: 0.40 + CGFloat(i % 3) * 0.12,
+                                     blue: 0.80, alpha: 1))
+            ctx.fill(CGRect(x: x, y: CGFloat(height) * 0.55,
+                            width: 35, height: CGFloat(height) * 0.23))
+        }
+        return out
+    }
+
+    private static let compressionCallback: VTCompressionOutputCallback = {
+        refcon, _, status, _, sampleBuffer in
+        guard status == noErr, let refcon, let sampleBuffer,
+              CMSampleBufferDataIsReady(sampleBuffer) else { return }
+        let owner = Unmanaged<H264TestEncoder>.fromOpaque(refcon).takeUnretainedValue()
+        owner.onCompressed(sampleBuffer)
+    }
+
+    private func onCompressed(_ sample: CMSampleBuffer) {
+        guard let block = CMSampleBufferGetDataBuffer(sample),
+              let description = CMSampleBufferGetFormatDescription(sample) else { return }
+        let byteCount = CMBlockBufferGetDataLength(block)
+        guard byteCount > 4 else { return }
+        var buffer = [UInt8](repeating: 0, count: byteCount)
+        let status = buffer.withUnsafeMutableBytes { pointer in
+            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: byteCount,
+                                       destination: pointer.baseAddress!)
+        }
+        guard status == kCMBlockBufferNoErr else { return }
+        var i = 0
+        var out = Data()
+        var containsIDR = false
+        while i + 4 <= buffer.count {
+            let size = Int(buffer[i]) << 24 | Int(buffer[i+1]) << 16 |
+                       Int(buffer[i+2]) << 8 | Int(buffer[i+3])
+            i += 4
+            guard size > 0, i + size <= buffer.count else { break }
+            if buffer[i] & 0x1f == 5 { containsIDR = true }
+            out.append(contentsOf: [0, 0, 0, 1])
+            out.append(contentsOf: buffer[i..<(i+size)])
+            i += size
+        }
+        if containsIDR {
+            var config = Data()
+            for idx in 0..<2 {
+                var parameterSet: UnsafePointer<UInt8>?
+                var parameterSetSize = 0
+                if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(description,
+                     parameterSetIndex: idx,
+                     parameterSetPointer: &parameterSet,
+                     parameterSetSize: &parameterSetSize,
+                     parameterSetCount: nil, nalUnitHeaderLength: nil) == noErr,
+                     let parameterSet {
+                    config.append(contentsOf: [0, 0, 0, 1])
+                    config.append(parameterSet, count: parameterSetSize)
+                }
+            }
+            out = config + out
+        }
+        if !out.isEmpty { onAccessUnit?(out) }
+    }
+
+    func stop() {
+        timer?.cancel(); timer = nil
+        if let session {
+            VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
+            VTCompressionSessionInvalidate(session)
+        }
+        session = nil
+    }
+
+    deinit { stop() }
+    enum EncoderError: Error { case setup(OSStatus), prepare }
+}
