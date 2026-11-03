@@ -218,6 +218,10 @@ struct DashSnapshot {
     var mapRoute: [CGPoint] = []
     /// App on screen; locked, the stream runs at a lower rate.
     var foreground = true
+    /// The dash is receiving video, or the phone's dash preview is open: the map is drawn
+    /// only then.
+    var streaming = false
+    var previewing = false
 }
 
 /// Everything the dash frame shows. Written from the main thread, read by the encoder queue.

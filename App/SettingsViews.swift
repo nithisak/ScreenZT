@@ -212,7 +212,7 @@ private struct TestingSettingsPage: View {
                     Label("Preview dash on this phone", systemImage: "rectangle.on.rectangle")
                 }
             } footer: {
-                Text("Pick a destination, then turn on the simulated ride: the app drives the route at 40 km/h with fake GPS. \"Map like locked phone\" draws the dash map from the cached tiles with the screen on, so you can see it in the preview.")
+                Text("Pick a destination, then turn on the simulated ride: the app drives the route at the chosen speed with fake GPS. \"Map like locked phone\" draws the dash map from the cached tiles with the screen on, so you can see it in the preview.")
             }
         }
     }
@@ -287,8 +287,12 @@ private struct TestingSettings: View {
     @ObservedObject var nav: NavigationEngine
 
     var body: some View {
-        Toggle(isOn: $nav.simulating) { Label("Simulated ride (40 km/h)", systemImage: "figure.outdoor.cycle") }
+        Toggle(isOn: $nav.simulating) { Label("Simulated ride", systemImage: "figure.outdoor.cycle") }
             .disabled(!nav.isNavigating && !nav.simulating)
+        Picker("Speed", selection: $nav.simSpeedKmh) {
+            ForEach([20.0, 40.0, 80.0], id: \.self) { kmh in Text("\(Int(kmh)) km/h").tag(kmh) }
+        }
+        .pickerStyle(.segmented)
         Toggle(isOn: $nav.forceOffline) { Label("Map like locked phone", systemImage: "lock.fill") }
     }
 }
@@ -318,6 +322,8 @@ struct DashPreviewView: View {
         }
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Dash preview")
+        .onAppear { model.dash.update { $0.previewing = true }; model.nav.invalidateMap() }
+        .onDisappear { model.dash.update { $0.previewing = false } }
         .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -163,16 +163,31 @@ final class H264TestEncoder {
         hwFrames = 0; swFrames = 0; statsAt = .now()
     }
 
+    /// Frames come from a pool instead of a fresh 1.2 MB allocation 15 times a second
+    /// (each frame is fully repainted, so reuse is safe).
+    private var pool: CVPixelBufferPool?
+    private var poolSize = (0, 0)
+
     private func drawFrame() -> CVPixelBuffer? {
         let attrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height,
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:]
         ]
+        if pool == nil || poolSize != (width, height) {
+            pool = nil
+            CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attrs as CFDictionary, &pool)
+            poolSize = (width, height)
+        }
         var out: CVPixelBuffer?
-        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height,
-                                  kCVPixelFormatType_32BGRA, attrs as CFDictionary, &out) == kCVReturnSuccess,
-              let out else { return nil }
+        if let pool { CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &out) }
+        if out == nil {
+            CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &out)
+        }
+        guard let out else { return nil }
         CVPixelBufferLockBaseAddress(out, [])
         defer { CVPixelBufferUnlockBaseAddress(out, []) }
         guard let data = CVPixelBufferGetBaseAddress(out),

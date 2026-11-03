@@ -57,7 +57,11 @@ final class NavigationEngine: ObservableObject {
     /// Spoken prompts (Settings → Voice guidance).
     let voice = VoiceGuide()
     private var tilesCenter: CLLocation?
-    private var routeCoordinates: [CLLocationCoordinate2D] = [] { didSet { needsCanvas = true } }
+    private var routeCoordinates: [CLLocationCoordinate2D] = [] {
+        didSet { routePoints = routeCoordinates.map { MKMapPoint($0) } }
+    }
+    /// The same route in map points, computed once per route rather than five times a second.
+    private var routePoints: [MKMapPoint] = []
     private var drawingOffline = false
     /// Visible map height (metres) per metre of camera distance, measured from flat snapshots.
     private var metersPerDistance = 0.55
@@ -410,7 +414,7 @@ final class NavigationEngine: ObservableObject {
             snapshotting = false
             snapshotGeneration += 1
         }
-        guard !snapshotting else { return }
+        guard !snapshotting, mapActive else { return }
         // 2D and locked-phone maps are drawn from tiles by frame(); snapshots are only for 3D,
         // or for 2D while the tiles around the rider are still downloading.
         if usesTiles, !(tilesIncomplete && !background) { return }
@@ -522,6 +526,8 @@ final class NavigationEngine: ObservableObject {
     private var needsCanvas = true
     private var composing = false
     private var canvasShown = false
+    /// The dash is streaming or the phone preview is open; otherwise no map is drawn at all.
+    private var mapActive = false
     /// Tiles around the rider aren't all cached yet; the screen-on 2D map uses snapshots meanwhile.
     private var tilesIncomplete = false
 
@@ -536,6 +542,12 @@ final class NavigationEngine: ObservableObject {
     }
 
     private func frame() {
+        let active = state.snapshot.streaming || state.snapshot.previewing
+        if active != mapActive {
+            mapActive = active
+            if active { needsCanvas = true; lastSnapshot = nil; if let location { refreshMap(location) } }
+        }
+        guard active else { return }
         guard usesTiles, let fix else {
             // 3D on screen: the snapshot image is the map.
             if canvasShown { canvasShown = false; state.update { $0.mapCanvas = nil; $0.mapPose = nil; $0.mapRoute = [] } }
@@ -580,9 +592,17 @@ final class NavigationEngine: ObservableObject {
         let newPose = MapPose(point: point, velocity: velocity, at: now, heading: heading, headingTarget: headingTarget,
                               pointsTall: tall, pointsTallTarget: tallTarget, anchor: anchor)
         pose = newPose
-        let route = routeAhead(CLLocation(latitude: MKMapPoint(x: point.x, y: point.y).coordinate.latitude,
-                                          longitude: MKMapPoint(x: point.x, y: point.y).coordinate.longitude))
-            .map { c -> CGPoint in let p = MKMapPoint(c); return CGPoint(x: p.x, y: p.y) }
+        let here = MKMapPoint(x: point.x, y: point.y).coordinate
+        var route: [CGPoint] = []
+        var along = 0.0, last: MKMapPoint?
+        // The renderer strokes this every frame, so keep just the part that can be visible.
+        for c in routeAhead(CLLocation(latitude: here.latitude, longitude: here.longitude)) {
+            let p = MKMapPoint(c)
+            if let last { along += hypot(p.x - last.x, p.y - last.y) }
+            route.append(CGPoint(x: p.x, y: p.y))
+            last = p
+            if along > tallTarget * 2.5 { break }
+        }
         if canvasShown || !tilesIncomplete || background || forceOffline {
             state.update { $0.mapPose = newPose; $0.mapRoute = route }
         }
@@ -644,7 +664,7 @@ final class NavigationEngine: ObservableObject {
             if simulating {
                 guard route != nil else { simulating = false; onLog?("Pick a destination first, then simulate"); return }
                 simDistance = 0
-                onLog?("Simulated ride started (40 km/h)")
+                onLog?("Simulated ride started (\(Int(simSpeedKmh)) km/h)")
                 simTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.simulationTick() }
             } else {
                 onLog?("Simulated ride stopped")
@@ -663,12 +683,14 @@ final class NavigationEngine: ObservableObject {
     @Published var forceOffline = false { didSet { invalidateMap() } }
     private var simTimer: Timer?
     private var simDistance = 0.0
-    private static let simSpeed = 11.0   // m/s
+    /// Simulated ride speed (Settings → Testing): 20, 40 or 80 km/h.
+    @Published var simSpeedKmh = 40.0
+    private var simSpeed: Double { simSpeedKmh / 3.6 }   // m/s
 
     private func simulationTick() {
         let pts = routeCoordinates.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
         guard pts.count > 1 else { return }
-        simDistance += Self.simSpeed
+        simDistance += simSpeed
         var remaining = simDistance
         for i in 0..<(pts.count - 1) {
             let seg = pts[i].distance(from: pts[i + 1])
@@ -679,7 +701,7 @@ final class NavigationEngine: ObservableObject {
                                                longitude: a.longitude + (b.longitude - a.longitude) * f)
                 let course = (Self.bearing(MKMapPoint(a), MKMapPoint(b)) + 360).truncatingRemainder(dividingBy: 360)
                 apply(CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5,
-                                 course: course, speed: Self.simSpeed, timestamp: Date()))
+                                 course: course, speed: simSpeed, timestamp: Date()))
                 return
             }
             remaining -= seg
@@ -702,7 +724,7 @@ final class NavigationEngine: ObservableObject {
 
     /// The route from the rider's position onward, so road already ridden drops off the map.
     private func routeAhead(_ loc: CLLocation) -> [CLLocationCoordinate2D] {
-        let pts = routeCoordinates.map { MKMapPoint($0) }
+        let pts = routePoints
         guard pts.count > 1 else { return routeCoordinates }
         let p = MKMapPoint(loc.coordinate)
         func nearest(_ range: ClosedRange<Int>) -> (distance: Double, index: Int, point: MKMapPoint) {

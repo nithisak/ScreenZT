@@ -29,6 +29,16 @@ final class CarbitBridge {
     private var frames: [Data] = []
     private var waiters: [NWConnection] = []
     private var lastKeyframe: Data?
+    /// After dropping frames the decoder needs a fresh keyframe; P-frames until then would
+    /// smear the picture into blocks.
+    private var awaitingKeyframe = false
+    // How fast the dash really asks for frames (cmd 114), so we never encode more than it
+    // takes. Written on `queue`, read by the encoder through the lock.
+    private var requests = 0, sent = 0, dropped = 0
+    private var countedAt = DispatchTime.now()
+    private let rateLock = NSLock()
+    private var rateCap = 30.0
+    private var dashRate: Double { rateLock.withLock { rateCap } }
     private var lastFrameAt = DispatchTime.now()
     private var stallTimer: DispatchSourceTimer?
     private var retryTimer: DispatchSourceTimer?
@@ -374,7 +384,7 @@ final class CarbitBridge {
                 if let dash = dashState {
                     source.draw = { ctx, w, h in DashRenderer.draw(dash.snapshot, in: ctx, width: w, height: h) }
                     // Frames per second for what's on the dash right now.
-                    source.frameRate = {
+                    source.frameRate = { [weak self] in
                         let s = dash.snapshot
                         let saver = s.powerSaver ? 0.5 : 1.0
                         let nearTurn = (s.nav?.distanceToTurn ?? .greatestFiniteMagnitude) < 400
@@ -386,7 +396,9 @@ final class CarbitBridge {
                         // 15 fps on screen while riding (the map moves every frame), 10 locked,
                         // ~3 parked with nothing moving.
                         let moving = nearTurn || s.nav != nil || (s.speedKmh ?? 0) > 5
-                        return (moving ? (s.foreground ? 15 : 10) : 3) * saver
+                        let want = (moving ? (s.foreground ? 15 : 10) : 3) * saver
+                        // Never faster than the dash keeps up with: extra frames only queue up.
+                        return min(want, self?.dashRate ?? want)
                     }
                 }
                 source.onLog = { [weak self] msg in
@@ -395,6 +407,7 @@ final class CarbitBridge {
                 do {
                     try source.start(width: width, height: height)
                     encoder = source
+                    dashState?.update { $0.streaming = true }
                     startStallTimer()
                     report("H.264 test encoder started")
                 } catch { report("H.264 encoder failed: \(error)") }
@@ -403,9 +416,11 @@ final class CarbitBridge {
             send(MediaRequest(113), to: conn)
             report("Media start acknowledged (112 → 113)")
         case 114:
+            requests += 1
             if !frames.isEmpty {
                 let frame = frames.removeFirst()
                 sendRawFrame(frame, to: conn)
+                sent += 1
             } else {
                 // Do not send an empty frame. Deliver the next generated AU to this request.
                 if waiters.count < 8 { waiters.append(conn) }
@@ -418,13 +433,34 @@ final class CarbitBridge {
 
     private func gotEncodedFrame(_ frame: Data) {
         lastFrameAt = .now()
+        countFrames()
         // Keyframe AUs start with SPS (NAL type 7) after the Annex-B start code.
-        if frame.count > 4, frame[frame.startIndex + 4] & 0x1f == 7 { lastKeyframe = frame }
-        if !waiters.isEmpty { sendRawFrame(frame, to: waiters.removeFirst()) }
-        else {
-            frames.append(frame)
-            if frames.count > 8 { frames.removeFirst() }
+        let key = frame.count > 4 && frame[frame.startIndex + 4] & 0x1f == 7
+        if key { lastKeyframe = frame; awaitingKeyframe = false }
+        if awaitingKeyframe { dropped += 1; return }
+        if !waiters.isEmpty { sendRawFrame(frame, to: waiters.removeFirst()); sent += 1; return }
+        frames.append(frame)
+        // The dash is behind. Dropping one frame from the middle of an H.264 stream breaks
+        // every frame after it, so drop the backlog and restart from a keyframe instead.
+        if frames.count > 3 {
+            dropped += frames.count
+            frames.removeAll()
+            awaitingKeyframe = true
+            encoder?.requestKeyframe()
         }
+    }
+
+    /// Every 10 s: the rate the dash asks for frames, and what was sent or dropped.
+    private func countFrames() {
+        guard DispatchTime.now() > countedAt + .seconds(10) else { return }
+        let rate = Double(requests) / 10
+        // The dash asks for the next frame after each one it gets, so its rate follows ours.
+        // Cut back to what it took when it fell behind; creep up again while it keeps up.
+        rateLock.withLock { rateCap = dropped > 0 ? max(5, rate) : min(30, rateCap + 3) }
+        if dropped > 0 || rate < 9 {
+            report("Dash asked for \(requests) frames in 10 s (\(String(format: "%.1f", rate)) fps), sent \(sent), dropped \(dropped)")
+        }
+        requests = 0; sent = 0; dropped = 0; countedAt = .now()
     }
     /// If the encoder stalls (e.g. while backgrounded), answer pending 114 requests with the
     /// last keyframe so the dash keeps the stream open instead of timing out.
@@ -466,7 +502,24 @@ final class CarbitBridge {
         }
         if carCtrl === client.connection { carCtrl = nil; report("CAR_CTRL link closed") }
         waiters.removeAll { $0 === client.connection }
+        // Bike switched off (both media sockets gone): stop encoding into the void. The next
+        // media start (112, on :10921) creates a fresh encoder. A lone video-socket reconnect
+        // keeps the encoder, since no new 112 would follow.
+        if client.port == 10920 || client.port == 10921,
+           !connections.values.contains(where: { $0.port == 10920 || $0.port == 10921 }) {
+            stopVideo()
+        }
         updateLink()
+    }
+
+    private func stopVideo() {
+        guard encoder != nil else { return }
+        encoder?.stop(); encoder = nil
+        stallTimer?.cancel(); stallTimer = nil
+        dashState?.update { $0.streaming = false }
+        frames.removeAll(); awaitingKeyframe = false
+        lastKeyframe = nil
+        report("Video stopped (dash closed the stream)")
     }
     private func stopInternal() {
         isRunning = false
@@ -480,8 +533,9 @@ final class CarbitBridge {
         connections.removeAll()
         carData = nil; carCtrl = nil
         updateLink()
-        frames.removeAll(); waiters.removeAll()
-        encoder?.stop(); encoder = nil
+        waiters.removeAll()
+        stopVideo()
+        frames.removeAll(); awaitingKeyframe = false
         stallTimer?.cancel(); stallTimer = nil
         lastKeyframe = nil
         rsa = nil

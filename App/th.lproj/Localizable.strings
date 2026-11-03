@@ -230,9 +230,11 @@
 "Turn music off for rides without it: no Spotify link, no lyrics downloads, nothing on the dash. Shows Spotify (once linked) or Apple Music. YouTube and other apps don't share what's playing on iOS. Lyrics come from lrclib.net and aren't available for every song — glance, don't read, while riding." = "ปิดเพลงได้ถ้าไม่ฟัง แอปจะไม่เชื่อม Spotify ไม่โหลดเนื้อเพลง และไม่แสดงเพลงบนจอรถ รองรับ Spotify (หลังเชื่อม) และ Apple Music ส่วน YouTube และแอปอื่นไม่ส่งข้อมูลเพลงให้บน iOS เนื้อเพลงมาจาก lrclib.net ไม่ได้มีทุกเพลง ขณะขี่ให้เหลือบดูพอ อย่าอ่าน";
 
 /* Settings: testing */
-"Simulated ride (40 km/h)" = "จำลองการขี่ (40 กม./ชม.)";
+"Simulated ride" = "จำลองการขี่";
+"Speed" = "ความเร็ว";
+"%lld km/h" = "%lld กม./ชม.";
 "Map like locked phone" = "แผนที่แบบตอนล็อกจอ";
-"Pick a destination, then turn on the simulated ride: the app drives the route at 40 km/h with fake GPS. \"Map like locked phone\" draws the dash map from the cached tiles with the screen on, so you can see it in the preview." = "เลือกจุดหมายก่อน แล้วเปิดจำลองการขี่ แอปจะวิ่งตามเส้นทางด้วย GPS ปลอมที่ 40 กม./ชม. ส่วน \"แผนที่แบบตอนล็อกจอ\" จะวาดแผนที่จากภาพที่เก็บไว้ทั้งที่จอเปิด เพื่อดูในหน้าตัวอย่างได้";
+"Pick a destination, then turn on the simulated ride: the app drives the route at the chosen speed with fake GPS. \"Map like locked phone\" draws the dash map from the cached tiles with the screen on, so you can see it in the preview." = "เลือกจุดหมายก่อน แล้วเปิดจำลองการขี่ แอปจะวิ่งตามเส้นทางด้วย GPS ปลอมตามความเร็วที่เลือก ส่วน \"แผนที่แบบตอนล็อกจอ\" จะวาดแผนที่จากภาพที่เก็บไว้ทั้งที่จอเปิด เพื่อดูในหน้าตัวอย่างได้";
 
 /* Settings: about */
 "Version" = "เวอร์ชัน";
