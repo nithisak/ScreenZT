@@ -2,6 +2,21 @@
 import SwiftUI
 import MapKit
 
+/// Mute / unmute spoken directions without leaving the Navigation tab.
+private struct VoiceButton: View {
+    @ObservedObject var voice: VoiceGuide
+
+    var body: some View {
+        Button { voice.enabled.toggle() } label: {
+            Image(systemName: voice.enabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                .frame(width: 22)
+        }
+        .buttonStyle(.bordered)
+        .tint(voice.enabled ? Theme.accent : .secondary)
+        .accessibilityLabel(voice.enabled ? "Mute directions" : "Unmute directions")
+    }
+}
+
 struct NavigationPanel: View {
     @ObservedObject var nav: NavigationEngine
     var onNavigate: (MKMapItem) -> Void
@@ -42,6 +57,7 @@ struct NavigationPanel: View {
                         mapStatus
                     }
                     Spacer()
+                    VoiceButton(voice: nav.voice)
                     Button("End", role: .destructive, action: onStop).buttonStyle(.borderedProminent)
                 }
             } else {

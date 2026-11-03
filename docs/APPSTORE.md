@@ -43,6 +43,9 @@ before submitting ScreenZT.
 > Background location (`UIBackgroundModes: location`) is used for navigation: the rider
 > follows directions on the dashboard while the phone is locked in a pocket or mount, and the
 > app keeps streaming the route and next turn. Location is never sent off the device.
+>
+> Background audio (`UIBackgroundModes: audio`) is used only for spoken turn-by-turn
+> directions while the phone is locked; it can be turned off in Settings → Voice guidance.
 
 ## App description (draft)
 

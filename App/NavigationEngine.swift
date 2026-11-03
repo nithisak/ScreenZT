@@ -51,6 +51,8 @@ final class NavigationEngine: ObservableObject {
     /// Snapshots need the GPU, which iOS denies in the background; locked, the map is
     /// composed from tiles cached while the app was open.
     private let tiles = MapTileCache()
+    /// Spoken prompts (Settings → Voice guidance).
+    let voice = VoiceGuide()
     private var tilesCenter: CLLocation?
     private var routeCoordinates: [CLLocationCoordinate2D] = []
     private var drawingOffline = false
@@ -101,6 +103,7 @@ final class NavigationEngine: ObservableObject {
     init(state: DashState) {
         self.state = state
         tiles.onLog = { [weak self] text in self?.onLog?(text) }
+        voice.onLog = { [weak self] text in self?.onLog?(text) }
         tiles.onProgress = { [weak self] progress in
             guard let self else { return }
             self.mapDownload = progress
@@ -216,6 +219,7 @@ final class NavigationEngine: ObservableObject {
 
     func stop() {
         if destination != nil { onLog?("Navigation stopped") }
+        voice.stop()
         if simulating { simulating = false }
         destination = nil
         route = nil
@@ -262,6 +266,8 @@ final class NavigationEngine: ObservableObject {
                 return
             }
             self.onLog?("Route \(DashRenderer.distanceText(route.distance)), \(Int(route.expectedTravelTime / 60)) min, \(route.steps.count) steps")
+            // A reroute keeps the old route until now; a fresh start has none.
+            if self.route == nil { self.voice.started(distance: route.distance) }
             self.route = route
             self.routeLine = route.polyline
             self.routeCoordinates = Self.coordinates(of: route.polyline)
@@ -310,12 +316,15 @@ final class NavigationEngine: ObservableObject {
                     ?? Self.maneuver(into: steps[stepIndex], outOf: steps[stepIndex + 1]),
             then: then)
         state.update { $0.nav = nav }
+        voice.update(key: "\(ObjectIdentifier(route).hashValue)-\(stepIndex)", maneuver: nav.maneuver,
+                     instruction: nav.instruction, distance: toTurn, speed: max(0, loc.speed), then: then)
         liveNav = nav
 
         let offCurrent = Self.distance(from: loc, to: steps[stepIndex]) > 60
         let offNext = arriving || Self.distance(from: loc, to: steps[stepIndex + 1]) > 60
         if offCurrent && offNext && Date().timeIntervalSince(lastReroute) > 15 {
             summary = "Rerouting…"
+            voice.rerouting()
             onLog?("Off route — rerouting")
             requestRoute()
         }

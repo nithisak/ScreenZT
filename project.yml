@@ -54,6 +54,7 @@ targets:
         NSLocationWhenInUseUsageDescription: 'Shows the map and turn-by-turn directions on your motorcycle dash, and keeps it updating while the iPhone is locked.'
         UIBackgroundModes:
           - location
+          - audio
         UIRequiresPersistentWiFi: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

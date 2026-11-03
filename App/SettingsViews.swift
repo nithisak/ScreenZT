@@ -1,5 +1,6 @@
 // Copyright © 2026 nithisak (ScreenZT). All rights reserved. See LICENSE.
 import SwiftUI
+import AVFoundation
 
 struct SettingsView: View {
     @ObservedObject var model: BridgeModel
@@ -67,6 +68,8 @@ struct SettingsView: View {
 
             MusicSettings(music: model.music)
 
+            VoiceSettings(voice: model.nav.voice)
+
             Section {
                 MapModePicker(nav: model.nav)
                 RoadRulesToggle(nav: model.nav)
@@ -121,6 +124,43 @@ struct SettingsView: View {
     private static var version: String {
         let info = Bundle.main.infoDictionary
         return "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
+    }
+}
+
+private struct VoiceSettings: View {
+    @ObservedObject var voice: VoiceGuide
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $voice.enabled) { Label("Spoken directions", systemImage: "speaker.wave.2.fill") }
+            if voice.enabled {
+                Toggle("Lower music while speaking", isOn: $voice.duckMusic)
+                HStack {
+                    Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                    Slider(value: $voice.volume, in: 0.3...1)
+                    Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                }
+                Picker("Voice", selection: $voice.voiceID) {
+                    Text("Best available").tag("")
+                    ForEach(VoiceGuide.voices, id: \.identifier) { v in
+                        Text("\(v.name)\(Self.quality(v))").tag(v.identifier)
+                    }
+                }
+                Button { voice.test() } label: { Label("Test voice", systemImage: "play.circle") }
+            }
+        } header: {
+            Text("Voice guidance")
+        } footer: {
+            Text("Plays through the phone or a Bluetooth helmet intercom, also with the phone locked. Better voices: iPhone Settings → Accessibility → Spoken Content → Voices → Thai.")
+        }
+    }
+
+    private static func quality(_ v: AVSpeechSynthesisVoice) -> String {
+        switch v.quality {
+        case .premium: return " (premium)"
+        case .enhanced: return " (enhanced)"
+        default: return ""
+        }
     }
 }
 
