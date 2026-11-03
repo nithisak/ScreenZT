@@ -50,6 +50,8 @@ final class NavigationEngine: ObservableObject {
     private var tilesCenter: CLLocation?
     private var routeCoordinates: [CLLocationCoordinate2D] = []
     private var drawingOffline = false
+    /// Visible map height (metres) per metre of camera distance, measured from flat snapshots.
+    private var metersPerDistance = 0.55
     private let composeQueue = DispatchQueue(label: "screenzt.map.compose", qos: .userInitiated)
     private var lastHeading: CLLocationDirection = 0
     /// Camera look-ahead as a fraction of camera distance, tuned per snapshot so the rider
@@ -233,7 +235,7 @@ final class NavigationEngine: ObservableObject {
             self.routeCursor = 0
             self.publishedCursor = 0
             // Cache the map along the whole route in case the phone is locked for the ride.
-            self.tiles.prefetch(self.routeCoordinates, radius: 1300, dark: Self.isDark)
+            self.tiles.prefetch(self.routeCoordinates, radius: 800, dark: Self.isDark)
             self.stepIndex = 0
             self.summary = "\(DashRenderer.distanceText(route.distance)) · \(Int(route.expectedTravelTime / 60)) min"
             self.lastSnapshot = nil
@@ -296,9 +298,9 @@ final class NavigationEngine: ObservableObject {
             if !drawingOffline { drawingOffline = true; onLog?("Phone locked: drawing the map from cached tiles") }
         } else {
             drawingOffline = false
-            if tilesCenter.map({ loc.distance(from: $0) > 1500 }) ?? true {
+            if tilesCenter.map({ loc.distance(from: $0) > 800 }) ?? true {
                 tilesCenter = loc
-                tiles.prefetch([loc.coordinate], radius: 2500, dark: Self.isDark)
+                tiles.prefetch([loc.coordinate], radius: 1500, dark: Self.isDark)
             }
             tiles.pump()
         }
@@ -330,7 +332,7 @@ final class NavigationEngine: ObservableObject {
         if background {
             // 2D only: the tiles are flat, so 3D falls back to direction-up while locked.
             let anchor = CGPoint(x: 0.5, y: mapMode == .northUp ? 0.5 : puckTarget)
-            let meters = cameraDistance(speedKmh: speedKmh, tilted: false)
+            let meters = cameraDistance(speedKmh: speedKmh, tilted: false) * metersPerDistance
             let dark = Self.isDark
             composeQueue.async { [weak self] in
                 guard let self else { return }
@@ -357,6 +359,8 @@ final class NavigationEngine: ObservableObject {
         options.camera = MKMapCamera(lookingAtCenter: Self.offset(loc.coordinate, meters: ahead, bearing: heading),
                                      fromDistance: distance, pitch: tilted ? 62 : 0, heading: heading)
         let tuneLookAhead = mapMode != .northUp
+        // Two points 100 m apart along the heading, to measure the snapshot's scale.
+        let probe = (rider, Self.offset(rider, meters: 100, bearing: heading))
 
         MKMapSnapshotter(options: options).start(with: .global(qos: .userInitiated)) { [weak self] snapshot, error in
             guard let self else { return }
@@ -391,6 +395,11 @@ final class NavigationEngine: ObservableObject {
             let p = snapshot.point(for: rider)
             let anchor = CGPoint(x: size.width > 0 ? p.x / size.width : 0.5,
                                  y: size.height > 0 ? p.y / size.height : 0.5)
+            // Ground metres from top to bottom of a flat snapshot, so the cached-tile map
+            // drawn while locked keeps the same zoom.
+            let a = snapshot.point(for: probe.0), b = snapshot.point(for: probe.1)
+            let probePixels = hypot(b.x - a.x, b.y - a.y)
+            let metersTall = !tilted && probePixels > 1 ? Double(size.height) * 100 / probePixels : nil
             DispatchQueue.main.async {
                 guard generation == self.snapshotGeneration else { return }
                 // A snapshot that finished after the phone locked would jump the map back.
@@ -398,6 +407,7 @@ final class NavigationEngine: ObservableObject {
                 self.state.update { $0.map = image.cgImage; $0.mapAnchor = anchor }
                 self.snapshotting = false
                 self.snapshotFailed = false
+                if let metersTall, distance > 0 { self.metersPerDistance = metersTall / distance }
                 // Nudge the look-ahead so the puck converges on the target height.
                 let below = Double(anchor.y) - 0.5
                 if tuneLookAhead {
@@ -424,7 +434,7 @@ final class NavigationEngine: ObservableObject {
 
     /// The route from the rider's position onward, so road already ridden drops off the map.
     private func routeAhead(_ loc: CLLocation) -> [CLLocationCoordinate2D] {
-        let pts = routeCoordinates.map(MKMapPoint.init)
+        let pts = routeCoordinates.map { MKMapPoint($0) }
         guard pts.count > 1 else { return routeCoordinates }
         let p = MKMapPoint(loc.coordinate)
         func nearest(_ range: ClosedRange<Int>) -> (distance: Double, index: Int, point: MKMapPoint) {

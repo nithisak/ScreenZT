@@ -13,12 +13,15 @@ final class MapTileCache {
         var file: String { "z\(MapTileCache.zoom)-\(x)-\(y)-\(dark ? "d" : "l").jpg" }
     }
 
-    static let zoom = 15
+    /// Zoom 16 at 512 px gives about 1.2 m per pixel, close to the dash's own scale.
+    static let zoom = 16
     static let tilePixels = 512
-    /// Tile edge in MKMapPoints (about 1.2 km in Thailand).
+    /// Tile edge in MKMapPoints (about 600 m in Thailand).
     static let tileSize = MKMapSize.world.width / Double(1 << zoom)
-    private static let maxFiles = 2000
+    private static let maxFiles = 3000
     private static let maxDecoded = 16
+    private static let maxInFlight = 2
+    private static let maxAttempts = 3
 
     var onLog: ((String) -> Void)?
     private let dir: URL
@@ -29,8 +32,10 @@ final class MapTileCache {
     // Main thread only.
     private var queue: [Key] = []
     private var queued = Set<Key>()
-    private var rendering = false
+    private var attempts: [Key: Int] = [:]
+    private var inFlight = 0
     private var fetched = 0
+    private var reportedFailure = false
 
     init() {
         dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -41,11 +46,17 @@ final class MapTileCache {
 
     // MARK: - Prefetch (foreground)
 
-    /// Queues the tiles within `radius` metres of each coordinate, nearest first.
+    /// Queues the tiles within `radius` metres of the path (in path order), or of a single
+    /// point (nearest first). Already cached or queued tiles are skipped.
     func prefetch(_ coordinates: [CLLocationCoordinate2D], radius: CLLocationDistance, dark: Bool) {
+        var keys = Self.keys(along: coordinates, radius: radius, dark: dark)
+        if coordinates.count == 1, let c = coordinates.first {
+            let p = MKMapPoint(c), t = Self.tileSize
+            keys.sort { hypot((Double($0.x) + 0.5) * t - p.x, (Double($0.y) + 0.5) * t - p.y)
+                      < hypot((Double($1.x) + 0.5) * t - p.x, (Double($1.y) + 0.5) * t - p.y) }
+        }
         var added = 0
-        for key in Self.keys(along: coordinates, radius: radius, dark: dark)
-        where !queued.contains(key) && !has(key) {
+        for key in keys where !queued.contains(key) && !has(key) && attempts[key, default: 0] < Self.maxAttempts {
             queue.append(key)
             queued.insert(key)
             added += 1
@@ -53,12 +64,19 @@ final class MapTileCache {
         if added > 0 { pump() }
     }
 
-    /// Snapshots queued tiles one at a time; stops quietly while the app is in the background.
+    /// Snapshots a couple of queued tiles at a time; stops quietly while the app is not active
+    /// (the snapshotter needs the GPU) and resumes on the next call.
     func pump() {
-        guard !rendering, !queue.isEmpty, UIApplication.shared.applicationState == .active else { return }
-        let key = queue.removeFirst()
-        queued.remove(key)
-        rendering = true
+        while inFlight < Self.maxInFlight, !queue.isEmpty, UIApplication.shared.applicationState == .active {
+            let key = queue.removeFirst()
+            queued.remove(key)
+            attempts[key, default: 0] += 1
+            inFlight += 1
+            render(key)
+        }
+    }
+
+    private func render(_ key: Key) {
         let options = MKMapSnapshotter.Options()
         let t = Self.tileSize
         options.mapRect = MKMapRect(x: Double(key.x) * t, y: Double(key.y) * t, width: t, height: t)
@@ -67,21 +85,29 @@ final class MapTileCache {
         options.traitCollection = UITraitCollection(userInterfaceStyle: key.dark ? .dark : .light)
         options.pointOfInterestFilter = .excludingAll
         let url = dir.appendingPathComponent(key.file)
-        MKMapSnapshotter(options: options).start(with: .global(qos: .utility)) { [weak self] snapshot, _ in
+        MKMapSnapshotter(options: options).start(with: .global(qos: .utility)) { [weak self] snapshot, error in
             let ok = snapshot?.image.jpegData(compressionQuality: 0.75).map { (try? $0.write(to: url)) != nil } ?? false
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.rendering = false
+                self.inFlight -= 1
                 if ok {
                     self.lock.withLock { _ = self.onDisk.insert(key.file) }
+                    self.attempts[key] = nil
                     self.fetched += 1
-                    if self.queue.isEmpty {
+                    if self.queue.isEmpty, self.inFlight == 0 {
                         self.onLog?("Offline map ready (\(self.fetched) new tiles)")
                         self.fetched = 0
+                        self.reportedFailure = false
                     }
-                } else if self.queued.insert(key).inserted {
-                    self.queue.insert(key, at: 0)   // retry when back in the foreground
-                    return
+                } else {
+                    // Retry later (at the back of the queue); tiles snapshotted while the app
+                    // was going to sleep fail, as do ones with no network.
+                    if self.attempts[key, default: 0] < Self.maxAttempts, self.queued.insert(key).inserted {
+                        self.queue.append(key)
+                    } else if !self.reportedFailure {
+                        self.reportedFailure = true
+                        self.onLog?("Map tile failed: \(error?.localizedDescription ?? "?")")
+                    }
                 }
                 self.pump()
             }
@@ -203,7 +229,7 @@ final class MapTileCache {
         return keys
     }
 
-    /// Lists cached tiles and drops the oldest beyond `maxFiles` (about 60 KB each).
+    /// Lists cached tiles and drops the oldest beyond `maxFiles` (about 50 KB each).
     private func prune() {
         let fm = FileManager.default
         let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
