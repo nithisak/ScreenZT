@@ -258,9 +258,17 @@ struct QuickToggles: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            chip(model.layout.preset.label, icon: model.layout.preset.icon, on: true) {
-                model.layout.preset = model.layout.preset.next
+            // Pick a layout from a menu rather than cycling through all of them.
+            Menu {
+                Picker("Dash layout", selection: $model.layout.preset) {
+                    ForEach(DashPreset.allCases) { preset in
+                        Label(preset.label, systemImage: preset.icon).tag(preset)
+                    }
+                }
+            } label: {
+                chipLabel(model.layout.preset.label, icon: model.layout.preset.icon, on: true)
             }
+            .buttonStyle(.plain)
             chip("Lyrics", icon: "quote.bubble.fill", on: music.showLyrics) { music.showLyrics.toggle() }
             chip(nav.mapMode == .tilted3D ? "3D map" : "2D map", icon: "map.fill", on: nav.mapMode == .tilted3D) {
                 nav.mapMode = nav.mapMode == .tilted3D ? .headingUp : .tilted3D
@@ -270,18 +278,20 @@ struct QuickToggles: View {
     }
 
     private func chip(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon).font(.title3)
-                Text(title).font(.caption.bold())
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .foregroundStyle(on ? Color.black : Color.primary)
-            .background(on ? Theme.accent : Theme.panel, in: RoundedRectangle(cornerRadius: 16))
+        Button(action: action) { chipLabel(title, icon: icon, on: on) }
+            .buttonStyle(.plain)
+            .animation(.easeInOut(duration: 0.15), value: on)
+    }
+
+    private func chipLabel(_ title: String, icon: String, on: Bool) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.title3)
+            Text(title).font(.caption.bold()).lineLimit(1)
         }
-        .buttonStyle(.plain)
-        .animation(.easeInOut(duration: 0.15), value: on)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .foregroundStyle(on ? Color.black : Color.primary)
+        .background(on ? Theme.accent : Theme.panel, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 

@@ -148,6 +148,11 @@ private struct LayoutThumbnail: View {
                     block(map, x: gap, y: gap, w: w - gap * 2, h: h - gap * 2, icon: "map.fill")
                 case .musicOnly:
                     block(music, x: gap, y: gap, w: w - gap * 2, h: h - gap * 2, icon: "music.note")
+                case .lyrics:
+                    Text("ท่อนที่ร้อง ♪")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: w, height: h)
                 case .dashboard:
                     let mapW = (w - gap * 3) * 0.54
                     let sideW = w - gap * 3 - mapW

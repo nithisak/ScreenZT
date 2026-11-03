@@ -49,12 +49,12 @@ struct DashMusic {
 
 enum DashViewMode: String, Codable {
     /// Music panel + map; `dashboard` is map + a stacked turn card and music card.
-    case split, mapOnly, musicOnly, dashboard
+    case split, mapOnly, musicOnly, dashboard, lyricsOnly
 }
 
 /// Ready-made dash layouts; each one is tuned so text and badges never collide.
 enum DashPreset: String, CaseIterable, Identifiable {
-    case classic, dashboard, balanced, mirrored, mapOnly, musicOnly
+    case classic, dashboard, balanced, mirrored, mapOnly, musicOnly, lyrics
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -64,6 +64,7 @@ enum DashPreset: String, CaseIterable, Identifiable {
         case .mirrored: return "Mirrored"
         case .mapOnly: return "Map"
         case .musicOnly: return "Music"
+        case .lyrics: return "Lyrics"
         }
     }
     var icon: String {
@@ -72,6 +73,7 @@ enum DashPreset: String, CaseIterable, Identifiable {
         case .dashboard: return "square.grid.3x1.below.line.grid.1x2.fill"
         case .mapOnly: return "map.fill"
         case .musicOnly: return "music.note"
+        case .lyrics: return "quote.bubble.fill"
         }
     }
     var mode: DashViewMode {
@@ -79,6 +81,7 @@ enum DashPreset: String, CaseIterable, Identifiable {
         case .mapOnly: return .mapOnly
         case .musicOnly: return .musicOnly
         case .dashboard: return .dashboard
+        case .lyrics: return .lyricsOnly
         default: return .split
         }
     }
@@ -114,6 +117,7 @@ struct DashLayout: Codable, Equatable {
             case .mapOnly: return .mapOnly
             case .musicOnly: return .musicOnly
             case .dashboard: return .dashboard
+            case .lyricsOnly: return .lyrics
             case .split: return musicOnRight ? .mirrored : (split > 0.4 ? .balanced : .classic)
             }
         }

@@ -42,7 +42,7 @@ enum DashRenderer {
         let inner = safe.insetBy(dx: gap, dy: gap)
         switch layout.mode {
         case .mapOnly: return Rects(content: content, safe: safe, map: inner, side: .zero)
-        case .musicOnly: return Rects(content: content, safe: safe, map: .zero, side: inner)
+        case .musicOnly, .lyricsOnly: return Rects(content: content, safe: safe, map: .zero, side: inner)
         case .split, .dashboard: break
         }
         if inner.width >= inner.height {
@@ -73,7 +73,10 @@ enum DashRenderer {
         defer { UIGraphicsPopContext(); ctx.restoreGState() }
 
         let r = rects(frame: size, layout: s.layout)
-        if s.layout.mode == .dashboard {
+        if s.layout.mode == .lyricsOnly {
+            drawLyricsOnly(s, in: r.side)
+            if let nav = s.nav { drawMiniTurn(nav, in: r.side) }
+        } else if s.layout.mode == .dashboard {
             drawDashboard(s, r)
         } else if r.side.width > 0 {
             if let music = s.music {
@@ -295,8 +298,8 @@ enum DashRenderer {
              font: f, align: .center)
     }
 
-    /// Full-screen now playing: artwork, title, artist and time on the left, scrolling lyrics
-    /// on the right (sung line bright, the rest dim) over blurred artwork — no controls.
+    /// Full-screen now playing in the style of Apple Music's lyrics view: vivid blurred artwork,
+    /// a vertically centred artwork/title block on the left and a few airy lyric lines on the right.
     private static func drawMusicFull(_ m: DashMusic, in rect: CGRect) {
         let now = Date()
         let h = rect.height
@@ -307,92 +310,131 @@ enum DashRenderer {
         if let artwork = m.artwork, let blurred = blurredArtwork(artwork) {
             let image = UIImage(cgImage: blurred)
             image.draw(in: fill(image.size, in: rect))
-            UIColor(white: 0, alpha: 0.45).setFill()
+            UIColor(white: 0, alpha: 0.28).setFill()
             UIRectFillUsingBlendMode(rect, .normal)
         }
         UIGraphicsGetCurrentContext()?.restoreGState()
 
         let pad = h * 0.08
-        let titleFont = font(h * 0.058, .bold)
-        let artistFont = font(h * 0.046, .medium)
-        let timeFont = font(h * 0.036, .medium)
-        let soft = UIColor(white: 1, alpha: 0.7)
-        let textBlock = titleFont.lineHeight + artistFont.lineHeight + timeFont.lineHeight + h * 0.08
-        let side = min(h - pad * 2 - textBlock, rect.width * 0.36)
-        let art = CGRect(x: rect.minX + pad, y: rect.minY + pad, width: side, height: side)
-        drawArtwork(m.artwork, in: art, radius: side * 0.06)
+        let titleFont = font(h * 0.06, .bold)
+        let artistFont = font(h * 0.048, .medium)
+        let timeFont = font(h * 0.038, .medium)
+        let soft = UIColor(white: 1, alpha: 0.72)
 
-        // Title, artist, progress and times under the artwork.
-        var y = art.maxY + h * 0.035
-        text(m.title, CGRect(x: art.minX, y: y, width: side, height: titleFont.lineHeight + 2), font: titleFont)
+        // Left block, centred vertically: artwork, title, artist, progress, times.
+        let side = min(h * 0.56, rect.width * 0.3)
+        let blockH = side + h * 0.04 + titleFont.lineHeight + artistFont.lineHeight + h * 0.045 + 3 + h * 0.02 + timeFont.lineHeight
+        let x = rect.minX + pad * 1.2
+        let art = CGRect(x: x, y: rect.midY - blockH / 2, width: side, height: side)
+        drawArtwork(m.artwork, in: art, radius: side * 0.06)
+        var y = art.maxY + h * 0.04
+        text(m.title, CGRect(x: x, y: y, width: side, height: titleFont.lineHeight + 2), font: titleFont)
         y += titleFont.lineHeight
-        text(m.artist, CGRect(x: art.minX, y: y, width: side, height: artistFont.lineHeight + 2), font: artistFont, color: soft)
-        y += artistFont.lineHeight + h * 0.03
-        UIColor(white: 1, alpha: 0.25).setFill()
-        UIBezierPath(roundedRect: CGRect(x: art.minX, y: y, width: side, height: 3), cornerRadius: 1.5).fill()
+        text(m.artist, CGRect(x: x, y: y, width: side, height: artistFont.lineHeight + 2), font: artistFont, color: soft)
+        y += artistFont.lineHeight + h * 0.045
+        UIColor(white: 1, alpha: 0.3).setFill()
+        UIBezierPath(roundedRect: CGRect(x: x, y: y, width: side, height: 3), cornerRadius: 1.5).fill()
         let elapsed = m.elapsed(at: now)
         if let progress = m.progress(at: now) {
             UIColor.white.setFill()
-            UIBezierPath(roundedRect: CGRect(x: art.minX, y: y, width: max(3, side * CGFloat(progress)), height: 3),
+            UIBezierPath(roundedRect: CGRect(x: x, y: y, width: max(3, side * CGFloat(progress)), height: 3),
                          cornerRadius: 1.5).fill()
         }
-        y += h * 0.02
-        text(timeText(elapsed), CGRect(x: art.minX, y: y, width: side / 2, height: timeFont.lineHeight + 2),
-             font: timeFont, color: soft)
+        y += 3 + h * 0.02
+        text(timeText(elapsed), CGRect(x: x, y: y, width: side / 2, height: timeFont.lineHeight + 2), font: timeFont, color: soft)
         if m.duration > 0 {
             text("-" + timeText(max(0, m.duration - elapsed)),
-                 CGRect(x: art.midX, y: y, width: side / 2, height: timeFont.lineHeight + 2),
+                 CGRect(x: x + side / 2, y: y, width: side / 2, height: timeFont.lineHeight + 2),
                  font: timeFont, color: soft, align: .right)
         }
 
         // Right column.
-        let col = CGRect(x: art.maxX + pad * 1.4, y: rect.minY + pad * 0.6,
-                         width: rect.maxX - art.maxX - pad * 2.4, height: h - pad * 1.2)
+        let colX = art.maxX + pad * 1.6
+        let col = CGRect(x: colX, y: rect.minY + pad * 0.5, width: rect.maxX - colX - pad * 1.2, height: h - pad)
         guard let lines = m.lyrics, !lines.isEmpty else {
             let big = font(h * 0.1, .bold)
-            text(m.title, CGRect(x: col.minX, y: col.midY - big.lineHeight * 1.2, width: col.width,
-                                 height: big.lineHeight * 2 + 2), font: big, lines: 2)
-            text(m.artist, CGRect(x: col.minX, y: col.midY + big.lineHeight * 0.9, width: col.width,
-                                  height: artistFont.lineHeight * 1.5), font: font(h * 0.062, .medium), color: soft)
+            let bigH = measured(m.title, font: big, width: col.width, maxHeight: big.lineHeight * 2 + 2)
+            text(m.title, CGRect(x: col.minX, y: col.midY - bigH / 2 - artistFont.lineHeight / 2, width: col.width,
+                                 height: bigH), font: big, lines: 2)
+            text(m.artist, CGRect(x: col.minX, y: col.midY + bigH / 2 - artistFont.lineHeight / 2 + h * 0.02,
+                                  width: col.width, height: artistFont.lineHeight * 1.5),
+                 font: font(h * 0.062, .medium), color: soft)
             return
         }
-        let t = elapsed + 0.3
-        let index = lines.lastIndex(where: { $0.time <= t })
-        let currentFont = font(h * 0.08, .bold)
-        let otherFont = font(h * 0.066, .bold)
-        let gap = h * 0.035
+        let index = lines.lastIndex(where: { $0.time <= elapsed + 0.3 })
+        let currentFont = font(h * 0.095, .bold)
+        let otherFont = font(h * 0.078, .bold)
+        let gap = h * 0.07
+        func lineText(_ i: Int) -> String { lines[i].text.isEmpty ? "♪" : lines[i].text }
+
         UIGraphicsGetCurrentContext()?.saveGState()
         UIBezierPath(rect: col).addClip()
-        // The sung line sits a little above the middle; earlier lines go up, later ones down.
-        let anchorY = col.minY + col.height * 0.36
-        let current = index.map { lines[$0].text.isEmpty ? "♪" : lines[$0].text } ?? "♪"
+        // The sung line is centred a little above the middle; one line above, up to three below.
+        let current = index.map(lineText) ?? "♪"
         let currentH = measured(current, font: currentFont, width: col.width, maxHeight: currentFont.lineHeight * 2 + 2)
-        text(current, CGRect(x: col.minX, y: anchorY, width: col.width, height: currentH), font: currentFont, lines: 2)
-        // Later lines.
-        var down = anchorY + currentH + gap
+        let currentY = col.minY + col.height * 0.42 - currentH / 2
+        text(current, CGRect(x: col.minX, y: currentY, width: col.width, height: currentH), font: currentFont, lines: 2)
+
+        if let index, index > 0 {
+            let prev = lineText(index - 1)
+            let ph = measured(prev, font: otherFont, width: col.width, maxHeight: otherFont.lineHeight * 2 + 2)
+            let py = currentY - gap - ph
+            if py > col.minY - ph * 0.3 {
+                text(prev, CGRect(x: col.minX, y: py, width: col.width, height: ph), font: otherFont,
+                     color: UIColor(white: 1, alpha: 0.3), lines: 2)
+            }
+        }
+        var down = currentY + currentH + gap
+        let fades: [CGFloat] = [0.55, 0.4, 0.28]
         var i = (index ?? -1) + 1
-        while i < lines.count, down < col.maxY {
-            let line = lines[i].text.isEmpty ? "♪" : lines[i].text
-            let lh = measured(line, font: otherFont, width: col.width, maxHeight: otherFont.lineHeight * 2 + 2)
-            let fade = max(0.12, 0.42 - CGFloat(i - (index ?? -1) - 1) * 0.08)
-            text(line, CGRect(x: col.minX, y: down, width: col.width, height: lh), font: otherFont,
+        for fade in fades where i < lines.count && down < col.maxY {
+            let next = lineText(i)
+            let nh = measured(next, font: otherFont, width: col.width, maxHeight: otherFont.lineHeight * 2 + 2)
+            text(next, CGRect(x: col.minX, y: down, width: col.width, height: nh), font: otherFont,
                  color: UIColor(white: 1, alpha: fade), lines: 2)
-            down += lh + gap
+            down += nh + gap
             i += 1
         }
-        // Earlier lines.
-        var up = anchorY - gap
-        i = (index ?? 0) - 1
-        while i >= 0, up > col.minY {
-            let line = lines[i].text.isEmpty ? "♪" : lines[i].text
-            let lh = measured(line, font: otherFont, width: col.width, maxHeight: otherFont.lineHeight * 2 + 2)
-            up -= lh
-            text(line, CGRect(x: col.minX, y: up, width: col.width, height: lh), font: otherFont,
-                 color: UIColor(white: 1, alpha: 0.22), lines: 2)
-            up -= gap
-            i -= 1
-        }
         UIGraphicsGetCurrentContext()?.restoreGState()
+    }
+
+    /// Lyrics only: black screen, the line being sung in white, centred, sized to fit one line.
+    private static func drawLyricsOnly(_ s: DashSnapshot, in rect: CGRect) {
+        UIColor.black.setFill(); UIRectFill(rect)
+        let h = rect.height
+        let area = rect.insetBy(dx: h * 0.1, dy: h * 0.08)
+        guard let m = s.music else {
+            centered("♪", in: area, font: font(h * 0.14, .bold), color: UIColor(white: 1, alpha: 0.3))
+            return
+        }
+        guard let lines = m.lyrics, !lines.isEmpty else {
+            // No synced lyrics: show the song instead.
+            let big = font(h * 0.11, .bold)
+            let title = CGRect(x: area.minX, y: area.midY - big.lineHeight, width: area.width, height: big.lineHeight + 2)
+            text(m.title, title, font: big, align: .center)
+            text(m.artist, CGRect(x: area.minX, y: title.maxY + h * 0.02, width: area.width, height: big.lineHeight),
+                 font: font(h * 0.07, .medium), color: UIColor(white: 1, alpha: 0.5), align: .center)
+            return
+        }
+        let t = m.elapsed(at: Date()) + 0.3
+        let line = lines.last(where: { $0.time <= t })?.text ?? ""
+        if line.isEmpty {
+            centered("♪", in: area, font: font(h * 0.14, .bold), color: UIColor(white: 1, alpha: 0.3))
+            return
+        }
+        // Largest size that fits on one line; very long lines wrap to two at the minimum size.
+        var size = h * 0.17
+        while size > h * 0.085,
+              (line as NSString).size(withAttributes: [.font: font(size, .bold)]).width > area.width {
+            size -= h * 0.005
+        }
+        centered(line, in: area, font: font(size, .bold), color: .white)
+    }
+
+    private static func centered(_ string: String, in area: CGRect, font: UIFont, color: UIColor) {
+        let height = measured(string, font: font, width: area.width, maxHeight: font.lineHeight * 2 + 2)
+        text(string, CGRect(x: area.minX, y: area.midY - height / 2, width: area.width, height: height),
+             font: font, color: color, align: .center, lines: 2)
     }
 
     /// Music-only layout while navigating: a compact next-turn pill so turns aren't missed.
@@ -495,20 +537,24 @@ enum DashRenderer {
             text(m.artist, CGRect(x: x, y: inner.minY + titleFont.lineHeight, width: w, height: artistFont.lineHeight + 2),
                  font: artistFont, color: soft)
 
-            // Lyrics: the sung line large (up to 3 lines), the next one dim beneath it.
+            // Lyrics: the whole sung line, shrinking the type until it fits (never truncated);
+            // the next line dim beneath it only if it fits completely too.
             let top = thumbRect.maxY + inner.height * 0.08
             let bottom = barY - inner.height * 0.05
-            let lineFont = font(rect.height * 0.085, .bold)
-            let nextFont = font(rect.height * 0.062, .semibold)
-            let nextH = nextFont.lineHeight * 2 + 2
-            let currentH = max(lineFont.lineHeight, min(lineFont.lineHeight * 3 + 2, bottom - top - nextH))
-            text(lyric.current.isEmpty ? "♪" : lyric.current,
-                 CGRect(x: inner.minX, y: top, width: inner.width, height: currentH), font: lineFont, lines: 3)
+            let current = lyric.current.isEmpty ? "♪" : lyric.current
+            let lineFont = fitting(current, width: inner.width, maxHeight: (bottom - top) * 0.72,
+                                   from: rect.height * 0.085, to: rect.height * 0.05, weight: .bold)
+            let currentH = measured(current, font: lineFont, width: inner.width, maxHeight: .greatestFiniteMagnitude)
+            text(current, CGRect(x: inner.minX, y: top, width: inner.width, height: currentH + 2), font: lineFont, lines: 0)
             if let next = lyric.next, !next.isEmpty {
-                let nextTop = top + measured(lyric.current.isEmpty ? "♪" : lyric.current, font: lineFont,
-                                             width: inner.width, maxHeight: currentH) + inner.height * 0.04
-                text(next, CGRect(x: inner.minX, y: nextTop, width: inner.width, height: min(nextH, bottom - nextTop)),
-                     font: nextFont, color: UIColor(white: 1, alpha: 0.45), lines: 2)
+                let nextTop = top + currentH + inner.height * 0.04
+                let nextFont = fitting(next, width: inner.width, maxHeight: bottom - nextTop,
+                                       from: rect.height * 0.06, to: rect.height * 0.042, weight: .semibold)
+                let nextH = measured(next, font: nextFont, width: inner.width, maxHeight: .greatestFiniteMagnitude)
+                if nextTop + nextH <= bottom + 1 {
+                    text(next, CGRect(x: inner.minX, y: nextTop, width: inner.width, height: nextH + 2),
+                         font: nextFont, color: UIColor(white: 1, alpha: 0.45), lines: 0)
+                }
             }
         } else {
             // Big centred artwork with title and artist under it.
@@ -536,6 +582,17 @@ enum DashRenderer {
             symbol("music.note", in: rect.insetBy(dx: rect.width * 0.28, dy: rect.height * 0.28), color: dim, weight: .regular)
         }
         UIGraphicsGetCurrentContext()?.restoreGState()
+    }
+
+    /// Largest font between `from` and `to` whose wrapped text fits `maxHeight`.
+    private static func fitting(_ string: String, width: CGFloat, maxHeight: CGFloat,
+                                from: CGFloat, to: CGFloat, weight: UIFont.Weight) -> UIFont {
+        var size = from
+        while size > to,
+              measured(string, font: font(size, weight), width: width, maxHeight: .greatestFiniteMagnitude) > maxHeight {
+            size -= 1
+        }
+        return font(max(size, to), weight)
     }
 
     /// Height the text actually takes when wrapped into `width`.
@@ -603,10 +660,13 @@ enum DashRenderer {
 
     private static func text(_ string: String, _ rect: CGRect, font: UIFont, color: UIColor = .white,
                              align: NSTextAlignment = .left, lines: Int = 1) {
+        // lines: 1 = single line with "…", 2+ = wrap then "…", 0 = wrap with no truncation.
         let style = NSMutableParagraphStyle()
         style.alignment = align
-        style.lineBreakMode = lines > 1 ? .byWordWrapping : .byTruncatingTail
-        (string as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+        style.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
+        let options: NSStringDrawingOptions = lines == 0 ? [.usesLineFragmentOrigin]
+            : [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+        (string as NSString).draw(with: rect, options: options,
                                   attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style],
                                   context: nil)
     }
