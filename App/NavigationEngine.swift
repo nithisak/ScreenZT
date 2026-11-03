@@ -297,6 +297,7 @@ final class NavigationEngine: ObservableObject {
             self.routeCursor = 0
             self.publishedCursor = 0
             self.maneuvers = [:]
+            self.angles = [:]
             // Cache the map along the whole route in case the phone is locked for the ride.
             self.mapReady = false
             self.simDistance = 0   // a reroute starts from the simulated position
@@ -338,7 +339,8 @@ final class NavigationEngine: ObservableObject {
         let stepKey = "\(ObjectIdentifier(route).hashValue)-\(stepIndex)"
         if stepKey != loggedStep {
             loggedStep = stepKey
-            onLog?("Next: \"\(nav.instruction)\" → \(nav.maneuver) in \(Int(toTurn)) m")
+            let angle = angles[stepIndex + 1].map { " (turn \(Int($0))°)" } ?? ""
+            onLog?("Next: \"\(nav.instruction)\" → \(nav.maneuver)\(angle) in \(Int(toTurn)) m")
         }
         state.update { $0.nav = nav }
         voice.update(key: "\(ObjectIdentifier(route).hashValue)-\(stepIndex)", maneuver: nav.maneuver,
@@ -780,46 +782,69 @@ final class NavigationEngine: ObservableObject {
     private var loggedStep = ""
 
     /// The maneuver at the start of step `i`: Apple's wording first, then the geometry. A turn
-    /// that sends the route back the way it came is a U-turn whatever the text says — Thai
-    /// U-turn slots are often given as "turn right", or as two right turns a few metres apart.
+    /// that sends the route back the way it came is a U-turn even when the text says "turn
+    /// right" (Thai U-turn slots often are, sometimes as two right turns a few metres apart).
+    /// Only a turn the same way as the text can become a U-turn: a "left" whose shape reads
+    /// as a right-hand reversal is a quirk of the route line, not a U-turn.
     private func maneuver(at i: Int, of steps: [MKRoute.Step]) -> DashManeuver {
         if let known = maneuvers[i] { return known }
         var m = Self.maneuver(fromText: steps[i].instructions)
             ?? (i > 0 ? Self.maneuver(into: steps[i - 1], outOf: steps[i]) : .straight)
-        if m != .uTurn, m != .arrive, m != .straight {
+        let rightward = [.right, .sharpRight, .slightRight].contains(m)
+        let leftward = [.left, .sharpLeft, .slightLeft].contains(m)
+        if rightward || leftward {
             // Look past the next maneuver only when it comes almost at once (the second half
             // of a two-turn U-turn); otherwise two separate turns around a block would match.
             let short = steps[i].distance < 40
-            let ahead = short ? 100 : min(100, max(20, steps[i].distance))
-            if let turn = Self.headingChange(at: Self.start(of: steps[i]).coordinate, in: routeCoordinates,
-                                             before: 30, after: ahead), abs(turn) > 150 {
-                m = .uTurn
-                if short, i + 1 < steps.count { maneuvers[i + 1] = .uTurn }
+            let ahead = short ? 90 : min(90, steps[i].distance)
+            if ahead >= 25, let turn = Self.headingChange(at: Self.start(of: steps[i]).coordinate,
+                                                          in: routePoints, after: ahead) {
+                angles[i] = turn
+                if rightward ? turn > 155 : turn < -155 {
+                    m = .uTurn
+                    if short, i + 1 < steps.count { maneuvers[i + 1] = .uTurn }
+                }
             }
         }
         maneuvers[i] = m
         return m
     }
+    /// Measured turn angle per step, for the log.
+    private var angles: [Int: Double] = [:]
 
-    /// Change of direction (degrees, −180…180) from `before` metres ahead of the point to
-    /// `after` metres past it, along the route line.
-    private static func headingChange(at c: CLLocationCoordinate2D, in line: [CLLocationCoordinate2D],
-                                      before: Double, after: Double) -> Double? {
-        guard line.count > 2 else { return nil }
-        let pts = line.map { MKMapPoint($0) }
+    /// Change of direction in degrees (−180…180, + = clockwise) between the 40 m of route
+    /// leading to the point and the stretch from 15 m to `after` m past it. Positions are
+    /// interpolated along the line, so sparse or duplicated vertices don't skew it, and the
+    /// junction itself (where route lines wiggle) is skipped.
+    private static func headingChange(at c: CLLocationCoordinate2D, in pts: [MKMapPoint], after: Double) -> Double? {
+        guard pts.count > 2 else { return nil }
         let p = MKMapPoint(c)
         guard let k = pts.indices.min(by: { pts[$0].distance(to: p) < pts[$1].distance(to: p) }),
-              pts[k].distance(to: p) < 30 else { return nil }
-        var a = k, walked = 0.0
-        while a > 0, walked < before { walked += pts[a].distance(to: pts[a - 1]); a -= 1 }
-        var b = k
-        walked = 0
-        while b < pts.count - 1, walked < after { walked += pts[b].distance(to: pts[b + 1]); b += 1 }
-        guard a < k, b > k else { return nil }
-        var turn = bearing(pts[k], pts[b]) - bearing(pts[a], pts[k])
+              pts[k].distance(to: p) < 30,
+              let back = along(pts, from: k, meters: -40), let near = along(pts, from: k, meters: 15),
+              let far = along(pts, from: k, meters: after) else { return nil }
+        var turn = bearing(near, far) - bearing(back, pts[k])
         while turn > 180 { turn -= 360 }
         while turn < -180 { turn += 360 }
         return turn
+    }
+
+    /// The point `meters` along the line from vertex `k` (negative = backwards), or nil when
+    /// the line ends first.
+    private static func along(_ pts: [MKMapPoint], from k: Int, meters: Double) -> MKMapPoint? {
+        let step = meters < 0 ? -1 : 1
+        var left = abs(meters), i = k
+        while i + step >= 0, i + step < pts.count {
+            let a = pts[i], b = pts[i + step]
+            let d = a.distance(to: b)
+            if d >= left, d > 0 {
+                let f = left / d
+                return MKMapPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
+            }
+            left -= d
+            i += step
+        }
+        return nil
     }
 
     // MARK: - Geometry
