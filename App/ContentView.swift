@@ -123,9 +123,24 @@ final class BridgeModel: ObservableObject {
                 case .success: self?.wifiStatus = "Joined — iOS will reconnect to it automatically"
                 // Sideloaded builds (free Apple ID) lack the Hotspot Configuration entitlement.
                 case .failure(let e):
-                    self?.wifiStatus = "Auto-join unavailable (\(e.localizedDescription)). Copy the password, "
-                        + "open Settings → Wi-Fi and join \"\(pairing.ssid)\" once."
+                    self?.note("Wi-Fi auto-join unavailable: \(e.localizedDescription)", "pairing")
+                    self?.joinManually(pairing)
                 }
+            }
+        }
+    }
+
+    /// Free-Apple-ID builds can't join Wi-Fi programmatically: copy the password and open
+    /// Settings so the rider only has to tap the network and paste. Needed once; iOS remembers it.
+    private func joinManually(_ pairing: BikePairing) {
+        if !pairing.password.isEmpty { UIPasteboard.general.string = pairing.password }
+        wifiStatus = "Password copied. In Wi-Fi, tap \"\(pairing.ssid)\", paste, then come back — "
+            + "only needed once."
+        // Private deep link to the Wi-Fi page; falls back to the Settings app if iOS rejects it.
+        let wifi = URL(string: "App-Prefs:WIFI")!
+        UIApplication.shared.open(wifi) { opened in
+            if !opened, let settings = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(settings)
             }
         }
     }

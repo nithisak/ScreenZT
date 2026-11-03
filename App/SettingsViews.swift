@@ -35,7 +35,9 @@ struct SettingsView: View {
                 }
                 if let pairing = model.pairing {
                     LabeledContent("Bike Wi-Fi", value: pairing.ssid.isEmpty ? "phone hotspot" : pairing.ssid)
-                    Button { model.joinWiFi() } label: { Label("Join bike Wi-Fi", systemImage: "wifi") }
+                    Button { model.joinWiFi() } label: {
+                        Label("Connect to bike Wi-Fi", systemImage: "wifi")
+                    }
                     if !pairing.password.isEmpty {
                         Button { UIPasteboard.general.string = pairing.password } label: {
                             Label("Copy Wi-Fi password", systemImage: "doc.on.doc")
@@ -48,7 +50,7 @@ struct SettingsView: View {
             } header: {
                 Text("Pairing (first time only)")
             } footer: {
-                Text("Once the iPhone has joined the bike's Wi-Fi, iOS remembers it and this step isn't needed again.")
+                Text("With a free Apple ID iOS won't let apps join Wi-Fi themselves, so the button copies the password and opens Wi-Fi settings. Join once — iOS remembers the bike and reconnects on its own.")
             }
 
             Section {
