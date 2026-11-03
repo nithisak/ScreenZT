@@ -18,7 +18,12 @@ final class BridgeModel: ObservableObject {
         didSet { UserDefaults.standard.set(keepScreenOn, forKey: "keepScreenOn"); updateIdleTimer() }
     }
     @Published var layout = DashLayout.load() {
-        didSet { layout.save(); let value = layout; dash.update { $0.layout = value } }
+        didSet {
+            layout.save()
+            let value = layout
+            dash.update { $0.layout = value }
+            nav.invalidateMap()
+        }
     }
     @Published var showFitGuide = false {
         didSet { let value = showFitGuide; dash.update { $0.showFitGuide = value } }
@@ -304,11 +309,20 @@ struct QuickToggles: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            chip(model.layout.mode.label, icon: layoutIcon, on: true) { model.layout.mode = model.layout.mode.next }
             chip("Lyrics", icon: "quote.bubble.fill", on: music.showLyrics) { music.showLyrics.toggle() }
             chip(nav.mapMode == .tilted3D ? "3D map" : "2D map", icon: "map.fill", on: nav.mapMode == .tilted3D) {
                 nav.mapMode = nav.mapMode == .tilted3D ? .headingUp : .tilted3D
             }
             chip("Auto", icon: "arrow.triangle.2.circlepath", on: model.autoConnect) { model.autoConnect.toggle() }
+        }
+    }
+
+    private var layoutIcon: String {
+        switch model.layout.mode {
+        case .split: return "rectangle.split.2x1.fill"
+        case .mapOnly: return "map.fill"
+        case .musicOnly: return "music.note"
         }
     }
 

@@ -38,12 +38,19 @@ enum DashRenderer {
                           width: content.width, height: (content.height * (1 - bottomUnsafe)).rounded())
         let gap = (safe.height * 0.035).rounded()
         let inner = safe.insetBy(dx: gap, dy: gap)
+        switch layout.mode {
+        case .mapOnly: return Rects(content: content, safe: safe, map: inner, side: .zero)
+        case .musicOnly: return Rects(content: content, safe: safe, map: .zero, side: inner)
+        case .split: break
+        }
         if inner.width >= inner.height {
-            let sideW = (inner.width * 0.3).rounded()
+            let sideW = (inner.width * min(0.5, max(0.2, layout.split))).rounded()
+            let mapW = inner.width - sideW - gap
+            let sideX = layout.musicOnRight ? inner.maxX - sideW : inner.minX
+            let mapX = layout.musicOnRight ? inner.minX : inner.minX + sideW + gap
             return Rects(content: content, safe: safe,
-                         map: CGRect(x: inner.minX + sideW + gap, y: inner.minY,
-                                     width: inner.width - sideW - gap, height: inner.height),
-                         side: CGRect(x: inner.minX, y: inner.minY, width: sideW, height: inner.height))
+                         map: CGRect(x: mapX, y: inner.minY, width: mapW, height: inner.height),
+                         side: CGRect(x: sideX, y: inner.minY, width: sideW, height: inner.height))
         }
         let mapH = (inner.height * 0.6).rounded()
         return Rects(content: content, safe: safe,
@@ -64,11 +71,26 @@ enum DashRenderer {
         defer { UIGraphicsPopContext(); ctx.restoreGState() }
 
         let r = rects(frame: size, layout: s.layout)
-        if let music = s.music { drawMusic(music, in: r.side) } else { drawClock(in: r.side) }
-        drawMap(s, in: r.map)
-        if let nav = s.nav {
-            drawTurnBanner(nav, in: r.map)
-            drawTripPill(nav, in: r.map)
+        if r.side.width > 0 {
+            if let music = s.music {
+                // Wide music-only layout gets the full "now playing + lyrics" screen.
+                if r.map.width == 0, r.side.width > r.side.height * 1.4 {
+                    drawMusicFull(music, in: r.side)
+                    if let nav = s.nav { drawMiniTurn(nav, in: r.side) }
+                } else {
+                    drawMusic(music, in: r.side)
+                }
+            } else {
+                drawClock(in: r.side)
+            }
+        }
+        if r.map.width > 0 {
+            drawMap(s, in: r.map)
+            if let nav = s.nav {
+                drawTurnBanner(nav, in: r.map)
+                drawTripPill(nav, in: r.map)
+            }
+            if r.side.width == 0, let music = s.music { drawMiniMusic(music, in: r.map, navigating: s.nav != nil) }
         }
 
         if s.showFitGuide {
@@ -176,6 +198,147 @@ enum DashRenderer {
              font: bold, color: good)
         text(rest, CGRect(x: pill.minX + h * 0.45 + timeW, y: y, width: pill.width - h * 0.9 - timeW,
                           height: bold.lineHeight + 2), font: regular)
+    }
+
+    /// Full-screen now playing: artwork, title, artist and time on the left, scrolling lyrics
+    /// on the right (sung line bright, the rest dim) over blurred artwork — no controls.
+    private static func drawMusicFull(_ m: DashMusic, in rect: CGRect) {
+        let now = Date()
+        let h = rect.height
+        let shape = UIBezierPath(roundedRect: rect, cornerRadius: h * 0.06)
+        UIGraphicsGetCurrentContext()?.saveGState()
+        shape.addClip()
+        card.setFill(); UIRectFill(rect)
+        if let artwork = m.artwork, let blurred = blurredArtwork(artwork) {
+            let image = UIImage(cgImage: blurred)
+            image.draw(in: fill(image.size, in: rect))
+            UIColor(white: 0, alpha: 0.45).setFill()
+            UIRectFillUsingBlendMode(rect, .normal)
+        }
+        UIGraphicsGetCurrentContext()?.restoreGState()
+
+        let pad = h * 0.08
+        let titleFont = font(h * 0.058, .bold)
+        let artistFont = font(h * 0.046, .medium)
+        let timeFont = font(h * 0.036, .medium)
+        let soft = UIColor(white: 1, alpha: 0.7)
+        let textBlock = titleFont.lineHeight + artistFont.lineHeight + timeFont.lineHeight + h * 0.08
+        let side = min(h - pad * 2 - textBlock, rect.width * 0.36)
+        let art = CGRect(x: rect.minX + pad, y: rect.minY + pad, width: side, height: side)
+        drawArtwork(m.artwork, in: art, radius: side * 0.06)
+
+        // Title, artist, progress and times under the artwork.
+        var y = art.maxY + h * 0.035
+        text(m.title, CGRect(x: art.minX, y: y, width: side, height: titleFont.lineHeight + 2), font: titleFont)
+        y += titleFont.lineHeight
+        text(m.artist, CGRect(x: art.minX, y: y, width: side, height: artistFont.lineHeight + 2), font: artistFont, color: soft)
+        y += artistFont.lineHeight + h * 0.03
+        UIColor(white: 1, alpha: 0.25).setFill()
+        UIBezierPath(roundedRect: CGRect(x: art.minX, y: y, width: side, height: 3), cornerRadius: 1.5).fill()
+        let elapsed = m.elapsed(at: now)
+        if let progress = m.progress(at: now) {
+            UIColor.white.setFill()
+            UIBezierPath(roundedRect: CGRect(x: art.minX, y: y, width: max(3, side * CGFloat(progress)), height: 3),
+                         cornerRadius: 1.5).fill()
+        }
+        y += h * 0.02
+        text(timeText(elapsed), CGRect(x: art.minX, y: y, width: side / 2, height: timeFont.lineHeight + 2),
+             font: timeFont, color: soft)
+        if m.duration > 0 {
+            text("-" + timeText(max(0, m.duration - elapsed)),
+                 CGRect(x: art.midX, y: y, width: side / 2, height: timeFont.lineHeight + 2),
+                 font: timeFont, color: soft, align: .right)
+        }
+
+        // Right column.
+        let col = CGRect(x: art.maxX + pad * 1.4, y: rect.minY + pad * 0.6,
+                         width: rect.maxX - art.maxX - pad * 2.4, height: h - pad * 1.2)
+        guard let lines = m.lyrics, !lines.isEmpty else {
+            let big = font(h * 0.1, .bold)
+            text(m.title, CGRect(x: col.minX, y: col.midY - big.lineHeight * 1.2, width: col.width,
+                                 height: big.lineHeight * 2 + 2), font: big, lines: 2)
+            text(m.artist, CGRect(x: col.minX, y: col.midY + big.lineHeight * 0.9, width: col.width,
+                                  height: artistFont.lineHeight * 1.5), font: font(h * 0.062, .medium), color: soft)
+            return
+        }
+        let t = elapsed + 0.3
+        let index = lines.lastIndex(where: { $0.time <= t })
+        let currentFont = font(h * 0.08, .bold)
+        let otherFont = font(h * 0.066, .bold)
+        let gap = h * 0.035
+        UIGraphicsGetCurrentContext()?.saveGState()
+        UIBezierPath(rect: col).addClip()
+        // The sung line sits a little above the middle; earlier lines go up, later ones down.
+        let anchorY = col.minY + col.height * 0.36
+        let current = index.map { lines[$0].text.isEmpty ? "♪" : lines[$0].text } ?? "♪"
+        let currentH = measured(current, font: currentFont, width: col.width, maxHeight: currentFont.lineHeight * 2 + 2)
+        text(current, CGRect(x: col.minX, y: anchorY, width: col.width, height: currentH), font: currentFont, lines: 2)
+        // Later lines.
+        var down = anchorY + currentH + gap
+        var i = (index ?? -1) + 1
+        while i < lines.count, down < col.maxY {
+            let line = lines[i].text.isEmpty ? "♪" : lines[i].text
+            let lh = measured(line, font: otherFont, width: col.width, maxHeight: otherFont.lineHeight * 2 + 2)
+            let fade = max(0.12, 0.42 - CGFloat(i - (index ?? -1) - 1) * 0.08)
+            text(line, CGRect(x: col.minX, y: down, width: col.width, height: lh), font: otherFont,
+                 color: UIColor(white: 1, alpha: fade), lines: 2)
+            down += lh + gap
+            i += 1
+        }
+        // Earlier lines.
+        var up = anchorY - gap
+        i = (index ?? 0) - 1
+        while i >= 0, up > col.minY {
+            let line = lines[i].text.isEmpty ? "♪" : lines[i].text
+            let lh = measured(line, font: otherFont, width: col.width, maxHeight: otherFont.lineHeight * 2 + 2)
+            up -= lh
+            text(line, CGRect(x: col.minX, y: up, width: col.width, height: lh), font: otherFont,
+                 color: UIColor(white: 1, alpha: 0.22), lines: 2)
+            up -= gap
+            i -= 1
+        }
+        UIGraphicsGetCurrentContext()?.restoreGState()
+    }
+
+    /// Music-only layout while navigating: a compact next-turn pill so turns aren't missed.
+    private static func drawMiniTurn(_ nav: DashNav, in rect: CGRect) {
+        let h = rect.height * 0.13
+        let pad = rect.height * 0.04
+        let distanceFont = font(h * 0.5, .bold)
+        let label = distanceText(nav.distanceToTurn)
+        let textW = (label as NSString).size(withAttributes: [.font: distanceFont]).width + 2
+        let pill = CGRect(x: rect.maxX - pad - (h * 1.2 + textW + h * 0.4), y: rect.minY + pad,
+                          width: h * 1.2 + textW + h * 0.4, height: h)
+        turnGreen.setFill()
+        UIBezierPath(roundedRect: pill, cornerRadius: h * 0.3).fill()
+        symbol(nav.maneuver.symbol, in: CGRect(x: pill.minX + h * 0.2, y: pill.minY + h * 0.18, width: h * 0.7, height: h * 0.64),
+               color: .white, weight: .bold)
+        text(label, CGRect(x: pill.minX + h * 1.1, y: pill.midY - distanceFont.lineHeight / 2, width: textW,
+                           height: distanceFont.lineHeight + 2), font: distanceFont)
+    }
+
+    private static func timeText(_ seconds: TimeInterval) -> String {
+        let s = max(0, Int(seconds))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// Map-only layout: a small now-playing pill — top-right, or above the trip pill while
+    /// navigating so it never collides with the turn banner.
+    private static func drawMiniMusic(_ m: DashMusic, in map: CGRect, navigating: Bool) {
+        let h = map.height * 0.12
+        let pad = map.height * 0.04
+        let titleFont = font(h * 0.4, .semibold)
+        let label = m.artist.isEmpty ? m.title : "\(m.title) · \(m.artist)"
+        let textW = min(map.width * 0.4, (label as NSString).size(withAttributes: [.font: titleFont]).width + 2)
+        let width = h + textW + h * 0.5
+        let y = navigating ? map.maxY - pad - map.height * 0.13 - pad * 0.6 - h : map.minY + pad
+        let pill = CGRect(x: map.maxX - pad - width, y: y, width: width, height: h)
+        UIColor(red: 0.10, green: 0.11, blue: 0.13, alpha: 0.9).setFill()
+        UIBezierPath(roundedRect: pill, cornerRadius: h / 2).fill()
+        drawArtwork(m.artwork, in: CGRect(x: pill.minX + h * 0.12, y: pill.minY + h * 0.12, width: h * 0.76, height: h * 0.76),
+                    radius: h * 0.38)
+        text(label, CGRect(x: pill.minX + h, y: pill.midY - titleFont.lineHeight / 2, width: textW,
+                           height: titleFont.lineHeight + 2), font: titleFont)
     }
 
     // MARK: - Side card

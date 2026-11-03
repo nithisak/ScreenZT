@@ -47,11 +47,47 @@ struct DashMusic {
     }
 }
 
+enum DashViewMode: String, Codable, CaseIterable, Identifiable {
+    case split, mapOnly, musicOnly
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .split: return "Map + Music"
+        case .mapOnly: return "Map"
+        case .musicOnly: return "Music"
+        }
+    }
+    var next: DashViewMode {
+        switch self {
+        case .split: return .mapOnly
+        case .mapOnly: return .musicOnly
+        case .musicOnly: return .split
+        }
+    }
+}
+
 /// User-tuned placement of the picture on the dash; offsets are fractions of the frame.
 struct DashLayout: Codable, Equatable {
     var offsetX: CGFloat = 0
     var offsetY: CGFloat = 0
     var scale: CGFloat = 1
+    var mode: DashViewMode = .split
+    /// Width of the music panel in split mode, as a fraction of the picture.
+    var split: CGFloat = 0.3
+    var musicOnRight = false
+
+    init() {}
+
+    // Tolerant decoding so layouts saved by older builds keep their offsets.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        offsetX = try c.decodeIfPresent(CGFloat.self, forKey: .offsetX) ?? 0
+        offsetY = try c.decodeIfPresent(CGFloat.self, forKey: .offsetY) ?? 0
+        scale = try c.decodeIfPresent(CGFloat.self, forKey: .scale) ?? 1
+        mode = try c.decodeIfPresent(DashViewMode.self, forKey: .mode) ?? .split
+        split = try c.decodeIfPresent(CGFloat.self, forKey: .split) ?? 0.3
+        musicOnRight = try c.decodeIfPresent(Bool.self, forKey: .musicOnRight) ?? false
+    }
 
     private static let key = "dashLayout"
     static func load() -> DashLayout {

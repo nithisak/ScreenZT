@@ -165,6 +165,13 @@ final class NavigationEngine: ObservableObject {
         UserDefaults.standard.set(try? JSONEncoder().encode(places), forKey: recentsKey)
     }
 
+    /// Re-snapshot right away, e.g. after the dash layout changed the map's size.
+    func invalidateMap() {
+        lastSnapshot = nil
+        if snapshotting { needsRefresh = true } else if let location { refreshMap(location) }
+    }
+    private var needsRefresh = false
+
     func stop() {
         if destination != nil { onLog?("Navigation stopped") }
         destination = nil
@@ -262,6 +269,8 @@ final class NavigationEngine: ObservableObject {
         lastSnapshot = (Date(), loc)
 
         let mapRect = DashRenderer.rects(frame: snap.frameSize, layout: snap.layout).map
+        // Music-only layout has no map to draw.
+        guard mapRect.width > 10, mapRect.height > 10 else { snapshotting = false; return }
         let options = MKMapSnapshotter.Options()
         options.size = mapRect.size
         options.scale = 1
@@ -321,6 +330,10 @@ final class NavigationEngine: ObservableObject {
                 if tuneLookAhead {
                     let ratio = below > 0.02 ? (self.puckTarget - 0.5) / below : 1.3
                     self.lookAhead = min(0.8, max(0.02, self.lookAhead * min(1.3, max(0.7, ratio))))
+                }
+                if self.needsRefresh {
+                    self.needsRefresh = false
+                    self.invalidateMap()
                 }
             }
         }

@@ -53,6 +53,26 @@ struct SettingsView: View {
                 Text("With a free Apple ID iOS won't let apps join Wi-Fi themselves, so the button copies the password and opens Wi-Fi settings. Join once — iOS remembers the bike and reconnects on its own.")
             }
 
+            Section {
+                Picker("Show", selection: $model.layout.mode) {
+                    ForEach(DashViewMode.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if model.layout.mode == .split {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Music panel width: \(Int((model.layout.split * 100).rounded()))%").font(.subheadline)
+                        Slider(value: $model.layout.split, in: 0.2...0.5, step: 0.01) {
+                            Text("Music panel width")
+                        } minimumValueLabel: { Image(systemName: "map") } maximumValueLabel: { Image(systemName: "music.note") }
+                    }
+                    Toggle("Music on the right", isOn: $model.layout.musicOnRight)
+                }
+            } header: {
+                Text("Dash layout")
+            } footer: {
+                Text("Changes show on the dash right away. Map only adds a small now-playing pill on the map.")
+            }
+
             MusicSettings(music: model.music)
 
             Section {
