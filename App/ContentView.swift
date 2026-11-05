@@ -61,6 +61,9 @@ final class BridgeModel: ObservableObject {
         bridge.onLink = { [weak self] up in
             DispatchQueue.main.async { [weak self] in
                 self?.linked = up
+                // Starting a ride: renew an expired Spotify session now (one hop to Spotify and
+                // back), but only for riders who listen on Spotify.
+                if up, let music = self?.music, music.enabled, music.usesSpotify { music.spotify.refreshIfExpired() }
                 if up, self?.pairedBefore == false {
                     self?.pairedBefore = true
                     UserDefaults.standard.set(true, forKey: "pairedBefore")
@@ -307,8 +310,8 @@ struct ContentView: View {
             model.note("App phase: \(phase)", "app")
             model.dash.update { $0.foreground = phase == .active }
             if phase == .active { model.becameActive() }
+            // No Spotify hop just for opening the app; renewal happens when the dash connects.
             if phase == .active, !model.stopped, model.music.enabled {
-                model.music.spotify.refreshIfExpired()
                 model.music.spotify.connectIfPossible()
             }
         }

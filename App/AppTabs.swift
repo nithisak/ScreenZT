@@ -523,6 +523,15 @@ struct MediaTab: View {
                                 Spacer()
                             }
                             .padding(14)
+                        } else if music.spotifyExpired {
+                            Divider().padding(.leading, 14)
+                            HStack {
+                                Text("Spotify session ended").font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Reconnect") { music.spotify.refreshIfExpired() }
+                                    .buttonStyle(.bordered).tint(Color(red: 0.12, green: 0.84, blue: 0.38))
+                            }
+                            .padding(14)
                         } else if !music.spotifyConnected {
                             Divider().padding(.leading, 14)
                             Text("Spotify linked — open Spotify to connect").font(.caption).foregroundStyle(.secondary)

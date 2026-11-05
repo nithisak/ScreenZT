@@ -123,6 +123,8 @@
 "Link Spotify" = "เชื่อม Spotify";
 "Allow Apple Music" = "อนุญาต Apple Music";
 "Spotify linked — open Spotify to connect" = "เชื่อม Spotify แล้ว เปิดแอป Spotify เพื่อเชื่อมต่อ";
+"Spotify session ended" = "การเชื่อม Spotify หมดอายุ";
+"Reconnect" = "เชื่อมใหม่";
 
 /* Status */
 "Dash" = "จอรถ";

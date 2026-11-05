@@ -39,6 +39,12 @@ final class MusicService: ObservableObject {
         }
     }
     var onLog: ((String) -> Void)?
+    /// Spotify linked and the last music actually played came from it.
+    var usesSpotify: Bool {
+        spotify.isLinked && (UserDefaults.standard.string(forKey: "lastPlayedSource") ?? Source.spotify.rawValue) == Source.spotify.rawValue
+    }
+    /// The hour-long Spotify session ran out; Media offers to renew it.
+    @Published private(set) var spotifyExpired = false
 
     let spotify = SpotifyService()
     private let lyrics = LyricsService()
@@ -138,6 +144,7 @@ final class MusicService: ObservableObject {
         guard enabled else { return }
         if spotifyLinked != spotify.isLinked { spotifyLinked = spotify.isLinked }
         if spotifyConnected != spotify.isConnected { spotifyConnected = spotify.isConnected }
+        if spotifyExpired != spotify.isExpired { spotifyExpired = spotify.isExpired }
         if spotify.isConnected, let s = spotify.playerState, !s.track.name.isEmpty {
             publish(.spotify, title: s.track.name, artist: s.track.artist.name, artwork: spotify.artwork,
                     playing: !s.isPaused, duration: Double(s.track.duration) / 1000,
@@ -173,6 +180,11 @@ final class MusicService: ObservableObject {
         if title != self.title { self.title = title }
         if artist != self.artist { self.artist = artist }
         if playing != isPlaying { isPlaying = playing }
+        // Remember what the rider actually plays (not the Apple Music fallback shown while
+        // Spotify is unreachable), to decide whether renewing Spotify is worth a hop.
+        if playing, source != .none, UserDefaults.standard.string(forKey: "lastPlayedSource") != source.rawValue {
+            UserDefaults.standard.set(source.rawValue, forKey: "lastPlayedSource")
+        }
         if artwork !== artworkImage?.cgImage { artworkImage = artwork.map { UIImage(cgImage: $0) } }
         let lines = LyricsService.isAvailable && showLyrics && !title.isEmpty ? lyrics.lines(title: title, artist: artist, duration: duration) : nil
         if (lines != nil) != hasLyrics { hasLyrics = lines != nil }

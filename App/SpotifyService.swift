@@ -93,10 +93,11 @@ final class SpotifyService: NSObject, SPTAppRemoteDelegate, SPTAppRemotePlayerSt
 
     /// Call when the app comes to the foreground: an expired session is renewed by a quick
     /// hop to Spotify and back (no approval screen the second time).
+    /// Renews an expired session by a quick hop to Spotify and back. Called when a ride
+    /// starts (the dash connects) or from Media's Reconnect button — not on every app open.
     func refreshIfExpired() {
-        guard isExpired, !remote.isConnected else { return }
+        guard isExpired, !remote.isConnected, !renewing else { return }
         onLog?("Spotify session expired — renewing via the Spotify app")
-        tokenAt = Date()   // one hop per hour even if Spotify doesn't call back
         // The old token would only fail; wait for the new one (or give up after a minute).
         renewing = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.renewing = false }
