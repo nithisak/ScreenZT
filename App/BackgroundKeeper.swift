@@ -40,6 +40,16 @@ final class BackgroundKeeper: NSObject, CLLocationManagerDelegate {
         activity?.invalidate(); activity = nil
     }
 
+    /// At launch when nothing needs location: a background-activity session left by a
+    /// previous run (app swiped away while streaming) keeps iOS's blue location arrow up and
+    /// can get the app relaunched; take it over and end it.
+    func clear() {
+        manager.stopUpdatingLocation()
+        manager.allowsBackgroundLocationUpdates = false
+        (activity ?? CLBackgroundActivitySession()).invalidate()
+        activity = nil
+    }
+
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:

@@ -95,8 +95,33 @@ final class BridgeModel: ObservableObject {
             self.note("Battery \(Self.battery()) · thermal \(Self.thermal()) · CPU \(self.cpuSinceLastCheck())", "system")
         }
         updatePowerSaver()
-        if autoConnect {
+        // Swiping the app away ends everything, including the location session.
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.keeper.stop()
+            self?.note("App closed — location stopped", "app")
+        }
+        if UIApplication.shared.applicationState == .background {
+            // iOS relaunched us in the background (a location session left by the last run):
+            // stay off until the rider opens the app.
+            note("Launched by iOS in the background — staying off until opened", "app")
+            keeper.clear()
+            autoConnectPending = autoConnect
+        } else if autoConnect {
             DispatchQueue.main.async { [weak self] in self?.connect() }
+        } else {
+            keeper.clear()
+        }
+    }
+
+    /// Auto-connect deferred from a background launch.
+    private var autoConnectPending = false
+
+    /// The app came to the screen.
+    func becameActive() {
+        if autoConnectPending, !stopped {
+            autoConnectPending = false
+            connect()
         }
     }
 
@@ -281,6 +306,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             model.note("App phase: \(phase)", "app")
             model.dash.update { $0.foreground = phase == .active }
+            if phase == .active { model.becameActive() }
             if phase == .active, !model.stopped, model.music.enabled {
                 model.music.spotify.refreshIfExpired()
                 model.music.spotify.connectIfPossible()
