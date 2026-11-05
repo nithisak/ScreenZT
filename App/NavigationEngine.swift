@@ -375,14 +375,14 @@ final class NavigationEngine: ObservableObject {
             maneuver: arriving ? .arrive : maneuver(at: stepIndex + 1, of: steps),
             then: then)
         // One line per upcoming maneuver, so a wrong arrow can be traced to Apple's text.
-        let stepKey = "\(ObjectIdentifier(route).hashValue)-\(stepIndex)"
+        let stepKey = "\(route.id)-\(stepIndex)"
         if stepKey != loggedStep {
             loggedStep = stepKey
             let angle = angles[stepIndex + 1].map { " (turn \(Int($0))°)" } ?? ""
             onLog?("Next: \"\(nav.instruction)\" → \(nav.maneuver)\(angle) in \(Int(toTurn)) m")
         }
         state.update { $0.nav = nav }
-        voice.update(key: "\(ObjectIdentifier(route).hashValue)-\(stepIndex)", maneuver: nav.maneuver,
+        voice.update(key: "\(route.id)-\(stepIndex)", maneuver: nav.maneuver,
                      instruction: nav.instruction, distance: toTurn, speed: max(0, loc.speed), then: then)
         liveNav = nav
 

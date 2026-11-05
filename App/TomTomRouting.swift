@@ -19,6 +19,8 @@ struct NavRoute {
     var steps: [Step]
     /// For the log: "TomTom motorcycle" or "Apple".
     var provider: String
+    /// Changes with every new route (reroutes included), to re-arm per-step prompts.
+    let id = UUID()
 
     init(apple route: MKRoute) {
         polyline = route.polyline
