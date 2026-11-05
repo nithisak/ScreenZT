@@ -3,7 +3,8 @@ import MapKit
 import UIKit
 
 /// Apple Maps search, routing and turn-by-turn progress, published to the dash via DashState.
-/// MKRoute.Step has no maneuver type, so turn arrows are derived from the route geometry.
+/// Routes come from TomTom (motorcycle, explicit maneuvers) when the build has a key, else
+/// Apple Maps, whose steps have no maneuver type: arrows then come from text and geometry.
 struct RecentPlace: Codable, Hashable {
     var name: String
     var subtitle: String
@@ -40,7 +41,7 @@ final class NavigationEngine: ObservableObject {
     var isNavigating: Bool { destination != nil }
 
     private let state: DashState
-    private var route: MKRoute?
+    private var route: NavRoute?
     private var stepIndex = 0
     private var location: CLLocation?
     private var lastReroute = Date.distantPast
@@ -99,6 +100,14 @@ final class NavigationEngine: ObservableObject {
     @Published var avoidMotorways = UserDefaults.standard.object(forKey: "avoidMotorways") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(avoidMotorways, forKey: "avoidMotorways")
+            if destination != nil { route = nil; requestRoute() }
+        }
+    }
+
+    /// Motorcycle routes from TomTom (when the build has a key); off = Apple Maps routes.
+    @Published var useTomTom = UserDefaults.standard.object(forKey: "useTomTom") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(useTomTom, forKey: "useTomTom")
             if destination != nil { route = nil; requestRoute() }
         }
     }
@@ -275,6 +284,27 @@ final class NavigationEngine: ObservableObject {
         guard let destination, let location, !routing else { return }
         routing = true
         lastReroute = Date()
+        if useTomTom, TomTomRouting.isAvailable {
+            let moving = max(0, location.speed) * 3.6 > 5 && location.course >= 0
+            TomTomRouting.route(from: location.coordinate, to: destination.placemark.coordinate,
+                                avoidMotorways: avoidMotorways, heading: moving ? location.course : nil) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(let route):
+                    self.routing = false
+                    self.use(route)
+                case .failure(let error):
+                    // No signal for TomTom, or its quota: Apple Maps still gets the rider there.
+                    self.onLog?("TomTom route failed (\(error.localizedDescription)) — using Apple Maps")
+                    self.requestAppleRoute(from: location, to: destination)
+                }
+            }
+        } else {
+            requestAppleRoute(from: location, to: destination)
+        }
+    }
+
+    private func requestAppleRoute(from location: CLLocation, to destination: MKMapItem) {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: location.coordinate))
         request.destination = destination
@@ -289,28 +319,34 @@ final class NavigationEngine: ObservableObject {
                 self.onLog?(self.summary)
                 return
             }
-            self.onLog?("Route \(DashRenderer.distanceText(route.distance)), \(Int(route.expectedTravelTime / 60)) min, \(route.steps.count) steps")
-            // A reroute keeps the old route until now; a fresh start has none.
-            if self.route == nil { self.voice.started(distance: route.distance) }
-            self.route = route
-            self.routeLine = route.polyline
-            self.routeCoordinates = Self.coordinates(of: route.polyline)
-            self.routeCursor = 0
-            self.publishedCursor = 0
-            self.maneuvers = [:]
-            self.angles = [:]
-            self.stepStarts = Self.stepStartIndices(route.steps, in: self.routePoints)
-            // Cache the map along the whole route in case the phone is locked for the ride.
-            self.mapReady = false
-            self.simDistance = 0   // a reroute starts from the simulated position
-            self.tiles.prefetch(self.routeCoordinates, radius: 800, dark: self.isDark)
-            // Nothing new to fetch means the route is already cached.
-            if self.mapDownload == nil { self.mapReady = true }
-            self.stepIndex = 0
-            self.summary = String(localized: "\(DashRenderer.distanceText(route.distance)) · \(Int(route.expectedTravelTime / 60)) min")
-            self.lastSnapshot = nil
-            if let loc = self.location { self.advance(loc); self.refreshMap(loc) }
+            self.use(NavRoute(apple: route))
         }
+    }
+
+    /// Shared by both routers.
+    private func use(_ new: NavRoute) {
+        guard destination != nil else { return }
+        onLog?("Route \(DashRenderer.distanceText(new.distance)), \(Int(new.expectedTravelTime / 60)) min, \(new.steps.count) steps (\(new.provider))")
+        // A reroute keeps the old route until now; a fresh start has none.
+        if route == nil { voice.started(distance: new.distance) }
+        route = new
+        routeLine = new.polyline
+        routeCoordinates = Self.coordinates(of: new.polyline)
+        routeCursor = 0
+        publishedCursor = 0
+        maneuvers = [:]
+        angles = [:]
+        stepStarts = Self.stepStartIndices(new.steps, in: routePoints)
+        // Cache the map along the whole route in case the phone is locked for the ride.
+        mapReady = false
+        simDistance = 0   // a reroute starts from the simulated position
+        tiles.prefetch(routeCoordinates, radius: 800, dark: isDark)
+        // Nothing new to fetch means the route is already cached.
+        if mapDownload == nil { mapReady = true }
+        stepIndex = 0
+        summary = String(localized: "\(DashRenderer.distanceText(new.distance)) · \(Int(new.expectedTravelTime / 60)) min")
+        lastSnapshot = nil
+        if let loc = location { advance(loc); refreshMap(loc) }
     }
 
     private func advance(_ loc: CLLocation) {
@@ -821,8 +857,10 @@ final class NavigationEngine: ObservableObject {
     /// right" (Thai U-turn slots often are, sometimes as two right turns a few metres apart).
     /// Only a turn the same way as the text can become a U-turn: a "left" whose shape reads
     /// as a right-hand reversal is a quirk of the route line, not a U-turn.
-    private func maneuver(at i: Int, of steps: [MKRoute.Step]) -> DashManeuver {
+    private func maneuver(at i: Int, of steps: [NavRoute.Step]) -> DashManeuver {
         if let known = maneuvers[i] { return known }
+        // TomTom says what the maneuver is; no guessing needed.
+        if let stated = steps[i].maneuver { maneuvers[i] = stated; return stated }
         var m = Self.maneuver(fromText: steps[i].instructions)
             ?? (i > 0 ? Self.maneuver(into: steps[i - 1], outOf: steps[i]) : .straight)
         let rightward = [.right, .sharpRight, .slightRight].contains(m)
@@ -851,7 +889,7 @@ final class NavigationEngine: ObservableObject {
     /// other pass, facing the other way — that turned build 22's left turns into U-turns.
     private var stepStarts: [Int] = []
 
-    private static func stepStartIndices(_ steps: [MKRoute.Step], in pts: [MKMapPoint]) -> [Int] {
+    private static func stepStartIndices(_ steps: [NavRoute.Step], in pts: [MKMapPoint]) -> [Int] {
         var result: [Int] = [], from = 0
         for step in steps {
             let p = MKMapPoint(start(of: step).coordinate)
@@ -922,11 +960,11 @@ final class NavigationEngine: ObservableObject {
         let c = line.points()[min(max(0, index), line.pointCount - 1)].coordinate
         return CLLocation(latitude: c.latitude, longitude: c.longitude)
     }
-    private static func start(of step: MKRoute.Step) -> CLLocation { point(step.polyline, 0) }
-    private static func end(of step: MKRoute.Step) -> CLLocation { point(step.polyline, step.polyline.pointCount - 1) }
+    private static func start(of step: NavRoute.Step) -> CLLocation { point(step.polyline, 0) }
+    private static func end(of step: NavRoute.Step) -> CLLocation { point(step.polyline, step.polyline.pointCount - 1) }
 
     /// Shortest distance in metres from the rider to the step's polyline (segment projection).
-    private static func distance(from loc: CLLocation, to step: MKRoute.Step) -> CLLocationDistance {
+    private static func distance(from loc: CLLocation, to step: NavRoute.Step) -> CLLocationDistance {
         let line = step.polyline
         let p = MKMapPoint(loc.coordinate)
         let pts = line.points()
@@ -964,7 +1002,7 @@ final class NavigationEngine: ObservableObject {
         return nil
     }
 
-    private static func maneuver(into a: MKRoute.Step, outOf b: MKRoute.Step) -> DashManeuver {
+    private static func maneuver(into a: NavRoute.Step, outOf b: NavRoute.Step) -> DashManeuver {
         let la = a.polyline, lb = b.polyline
         guard la.pointCount >= 2, lb.pointCount >= 2 else { return .straight }
         let pa = la.points(), pb = lb.points()

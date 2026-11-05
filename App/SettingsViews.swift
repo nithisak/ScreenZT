@@ -186,7 +186,7 @@ private struct NavigationSettingsPage: View {
             } header: {
                 Text("Map and route")
             } footer: {
-                Text("2D glides smoothly with every movement. 3D tilts the camera forward like a car navigator but updates in steps, and turns 2D while the phone is locked. Motorcycles under 400 cc may not use motorways or expressways in Thailand.")
+                Text("2D glides smoothly with every movement. 3D tilts the camera forward like a car navigator but updates in steps, and turns 2D while the phone is locked. Motorcycles under 400 cc may not use motorways or expressways in Thailand. TomTom plans routes for motorcycles and states every turn exactly; off, or without signal, Apple Maps routes are used.")
             }
         }
     }
@@ -279,6 +279,9 @@ private struct RoadRulesToggle: View {
     @ObservedObject var nav: NavigationEngine
 
     var body: some View {
+        if TomTomRouting.isAvailable {
+            Toggle(isOn: $nav.useTomTom) { Label("Motorcycle routes (TomTom)", systemImage: "scooter") }
+        }
         Toggle(isOn: $nav.avoidMotorways) { Label("Avoid motorways and tolls", systemImage: "road.lanes") }
     }
 }

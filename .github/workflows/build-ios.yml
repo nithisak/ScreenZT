@@ -20,6 +20,9 @@ jobs:
       # Only the device build: macOS minutes count 10x on a private repo, and the simulator
       # build was a duplicate compile nobody used.
       - name: Compile iPhone app (unsigned, for Sideloadly)
+        env:
+          # Routing key for TomTom (repository secret); empty → the app routes with Apple Maps.
+          TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
         run: |
           set -o pipefail
           xcodebuild -project RideScreenIOS.xcodeproj \
@@ -31,6 +34,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            TOMTOM_API_KEY="$TOMTOM_API_KEY" \
             build 2>&1 | tee device-build.log
       - name: Package unsigned IPA
         run: |

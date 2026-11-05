@@ -91,7 +91,8 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
         // Arrival's "instruction" is the destination's name, and Apple's text for a U-turn
         // slot may read "turn right": say what happens instead.
         // Apple's own arrival line ("ปลายทางอยู่ทางซ้ายมือของคุณ") is more useful than ours.
-        let says = instruction.contains("ปลายทาง") || instruction.lowercased().contains("destination")
+        let says = instruction.contains("ปลายทาง") || instruction.contains("จุดหมาย")
+            || instruction.lowercased().contains("destination")
         let full = maneuver == .uTurn || (maneuver == .arrive && !says) ? Self.word(maneuver) : Self.sayable(instruction)
         var short = Self.word(maneuver)
         if let then, then != .straight { short += Self.thai ? " แล้ว\(Self.word(then))" : ", then \(Self.word(then))" }

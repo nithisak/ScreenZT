@@ -37,6 +37,9 @@ targets:
         CFBundleDisplayName: ScreenZT
         # English is the source; App/th.lproj has the Thai UI.
         CFBundleLocalizations: [en, th]
+        # TomTom Routing key, passed in by CI from the TOMTOM_API_KEY secret (empty locally:
+        # the app then routes with Apple Maps).
+        TomTomAPIKey: $(TOMTOM_API_KEY)
         CFBundleShortVersionString: '1.0.0'
         CFBundleVersion: '2'
         UIFileSharingEnabled: true

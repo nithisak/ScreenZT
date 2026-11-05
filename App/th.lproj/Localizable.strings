@@ -222,7 +222,8 @@
 "2D, direction up" = "2D หันตามทิศที่ขับ";
 "2D, north up" = "2D ทิศเหนืออยู่บน";
 "Avoid motorways and tolls" = "เลี่ยงทางด่วนและทางเก็บเงิน";
-"2D glides smoothly with every movement. 3D tilts the camera forward like a car navigator but updates in steps, and turns 2D while the phone is locked. Motorcycles under 400 cc may not use motorways or expressways in Thailand." = "2D เลื่อนลื่นตามทุกการเคลื่อนไหว 3D เอียงมุมกล้องเหมือนแอปนำทางในรถยนต์ แต่ขยับเป็นจังหวะ และจะเป็น 2D ตอนล็อกจอ รถจักรยานยนต์ต่ำกว่า 400 ซีซี ห้ามขึ้นทางด่วนและมอเตอร์เวย์ในไทย";
+"Motorcycle routes (TomTom)" = "เส้นทางมอเตอร์ไซค์ (TomTom)";
+"2D glides smoothly with every movement. 3D tilts the camera forward like a car navigator but updates in steps, and turns 2D while the phone is locked. Motorcycles under 400 cc may not use motorways or expressways in Thailand. TomTom plans routes for motorcycles and states every turn exactly; off, or without signal, Apple Maps routes are used." = "2D เลื่อนลื่นตามทุกการเคลื่อนไหว 3D เอียงมุมกล้องเหมือนแอปนำทางในรถยนต์ แต่ขยับเป็นจังหวะ และจะเป็น 2D ตอนล็อกจอ รถจักรยานยนต์ต่ำกว่า 400 ซีซี ห้ามขึ้นทางด่วนและมอเตอร์เวย์ในไทย TomTom หาเส้นทางสำหรับมอเตอร์ไซค์และบอกทุกโค้งตรงตัว ถ้าปิด หรือไม่มีสัญญาณ จะใช้เส้นทางของ Apple Maps แทน";
 
 /* Settings: music */
 "Show lyrics on the dash" = "แสดงเนื้อเพลงบนจอรถ";
