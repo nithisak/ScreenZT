@@ -78,13 +78,11 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
             continueDue = true
         }
         lastManeuver = maneuver
-        if maneuver == .arrive {
-            if !arrived, distance < 40 {
-                arrived = true
-                speak(Self.thai ? "ถึงจุดหมายแล้ว" : "You have arrived")
-            } else if distance >= 40 {
-                arrived = false
-            }
+        // Once per route: Apple's "destination on your right" point and the pin a few metres
+        // on both count as arriving, and the ride log had it said twice.
+        if maneuver == .arrive, !arrived, distance < 40 {
+            arrived = true
+            speak(Self.thai ? "ถึงจุดหมายแล้ว" : "You have arrived")
         }
         let v = max(speed, 5)   // m/s; parked or crawling still gets the prompts
         let nowAt = max(25, v * 3)
@@ -94,7 +92,7 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
         // slot may read "turn right": say what happens instead.
         // Apple's own arrival line ("ปลายทางอยู่ทางซ้ายมือของคุณ") is more useful than ours.
         let says = instruction.contains("ปลายทาง") || instruction.lowercased().contains("destination")
-        let full = maneuver == .uTurn || (maneuver == .arrive && !says) ? Self.word(maneuver) : instruction
+        let full = maneuver == .uTurn || (maneuver == .arrive && !says) ? Self.word(maneuver) : Self.sayable(instruction)
         var short = Self.word(maneuver)
         if let then, then != .straight { short += Self.thai ? " แล้ว\(Self.word(then))" : ", then \(Self.word(then))" }
 
@@ -110,13 +108,16 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
             if maneuver == .straight, spoken == .far { spoken = .near; return }
             let first = spoken == .none
             spoken = .near
-            // No heads-up was given (short step): the full instruction now, else the short one.
-            speak("\(Self.inDistance(distance)) \(first ? full : short)")
+            continueDue = false
+            // No heads-up was given (short step): the full instruction now if there is time to
+            // say it, else the short one.
+            speak("\(Self.inDistance(distance)) \(first && distance > 150 ? full : short)")
         } else if distance <= farAt {
             guard spoken.rawValue < Stage.far.rawValue else { return }
             spoken = .far
+            continueDue = false
             speak("\(Self.inDistance(distance)) \(full)")
-        } else if continueDue, distance > farAt + 300 {
+        } else if continueDue, spoken == .none, distance > 1_500, distance > farAt + 300 {
             // Just past a turn with a long way to the next: say how far to keep going.
             continueDue = false
             speak(Self.thai ? "ตรงไปอีก \(Self.spokenDistance(distance))"
@@ -177,6 +178,16 @@ final class VoiceGuide: NSObject, ObservableObject, AVSpeechSynthesizerDelegate 
     }
 
     // MARK: - Wording
+
+    /// Apple's instruction as said aloud: the signpost tail ("มุ่งหน้าตามป้ายบอกทาง นครศรีธรรมราช",
+    /// "toward …") makes a prompt too long to finish before the turn.
+    static func sayable(_ instruction: String) -> String {
+        var text = instruction
+        for marker in [" มุ่งหน้า", " toward ", " towards "] {
+            if let r = text.range(of: marker) { text = String(text[..<r.lowerBound]) }
+        }
+        return text.trimmingCharacters(in: .whitespaces)
+    }
 
     static func word(_ m: DashManeuver) -> String {
         switch m {

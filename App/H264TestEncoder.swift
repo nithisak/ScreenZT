@@ -35,6 +35,7 @@ final class H264TestEncoder {
     private var hwFrames = 0
     private var swFrames = 0
     private var statsAt = DispatchTime.now()
+    private var wasIdle = false
     private var timer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "ridescreen.encoder")
     private var frameIndex: Int64 = 0
@@ -167,9 +168,13 @@ final class H264TestEncoder {
     /// Every 10 s, report frame counts whenever the stream is not at full hardware rate.
     private func logStats() {
         guard DispatchTime.now() > statsAt + .seconds(10) else { return }
-        if Double(hwFrames) < rateUsed * 8 {
+        // Nothing at all usually means the dash stopped asking (bike switched off); one line,
+        // not one every 10 s until the sockets time out.
+        let idle = hwFrames == 0 && swFrames == 0
+        if Double(hwFrames) < rateUsed * 8, !(idle && wasIdle) {
             onLog?("Video last 10 s: \(hwFrames) hardware + \(swFrames) software frames")
         }
+        wasIdle = idle
         hwFrames = 0; swFrames = 0; statsAt = .now()
     }
 
