@@ -322,6 +322,7 @@ final class NavigationEngine: ObservableObject {
         }
         let arriving = stepIndex + 1 >= steps.count
         let target = arriving ? Self.end(of: steps[steps.count - 1]) : Self.start(of: steps[stepIndex + 1])
+        turnPoint = MKMapPoint(target.coordinate)
         let toTurn = loc.distance(from: target)
         let after: CLLocationDistance = arriving ? 0 : steps[(stepIndex + 1)...].reduce(0.0) { $0 + $1.distance }
         let remaining = toTurn + after
@@ -458,6 +459,7 @@ final class NavigationEngine: ObservableObject {
         options.camera = MKMapCamera(lookingAtCenter: Self.offset(loc.coordinate, meters: ahead, bearing: heading),
                                      fromDistance: distance, pitch: tilted ? 62 : 0, heading: heading)
         let tuneLookAhead = mapMode != .northUp
+        let turnCoord = isNavigating ? turnPoint?.coordinate : nil
         // Two points 100 m apart along the heading, to measure the snapshot's scale.
         let probe = (rider, Self.offset(rider, meters: 100, bearing: heading))
 
@@ -490,6 +492,15 @@ final class NavigationEngine: ObservableObject {
                 path.lineWidth = 11
                 UIColor(red: 0, green: 229 / 255, blue: 229 / 255, alpha: 1).setStroke()   // ScreenZT cyan
                 path.stroke()
+                if let turnCoord {
+                    // Where to turn, as on the moving 2D map.
+                    let c = snapshot.point(for: turnCoord)
+                    let dot = UIBezierPath(ovalIn: CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18))
+                    UIColor.white.setFill(); dot.fill()
+                    dot.lineWidth = 4
+                    UIColor(red: 0.05, green: 0.47, blue: 0.30, alpha: 1).setStroke()   // turn-banner green
+                    dot.stroke()
+                }
             }
             let p = snapshot.point(for: rider)
             let anchor = CGPoint(x: size.width > 0 ? p.x / size.width : 0.5,
@@ -614,7 +625,8 @@ final class NavigationEngine: ObservableObject {
             if along > tallTarget * 2.5 { break }
         }
         if canvasShown || !tilesIncomplete || background || forceOffline {
-            state.update { $0.mapPose = newPose; $0.mapRoute = route }
+            let turn = isNavigating ? turnPoint.map { CGPoint(x: $0.x, y: $0.y) } : nil
+            state.update { $0.mapPose = newPose; $0.mapRoute = route; $0.mapTurn = turn }
         }
 
         // A new canvas when the rider nears its edge, the zoom moved on, or the style changed.
@@ -729,12 +741,20 @@ final class NavigationEngine: ObservableObject {
 
     /// Camera distance in metres: closer when slow, and zooming in as a turn comes up,
     /// like a car navigator.
+    /// Camera distance chosen by how much road must be in view ahead of the rider: about
+    /// 12 s of riding (200–500 m), and when a turn is within 700 m, the turn itself plus a
+    /// little beyond it, so the screen shows the junction the voice is talking about and
+    /// zooms in on it as it nears. Build 23 showed only ~150 m ahead and zoomed *in* while
+    /// "อีก 300 เมตร เลี้ยวซ้าย" was being said, so the turn wasn't on screen yet.
     private func cameraDistance(speedKmh: Double, tilted: Bool) -> CLLocationDistance {
-        var d = tilted ? max(450, min(1100, speedKmh * 11)) : max(400, min(1000, speedKmh * 10))
-        if let toTurn = liveNav?.distanceToTurn, toTurn < 400 {
-            d = min(d, max(tilted ? 320 : 280, toTurn * 1.4))
+        var ahead = max(200, min(500, speedKmh / 3.6 * 12))
+        if let toTurn = liveNav?.distanceToTurn, toTurn < 700 {
+            ahead = max(150, toTurn + 70)
         }
-        return d
+        // Share of the camera distance visible above the rider (who sits at puckTarget).
+        // 3D looks along the road, so the same distance shows more of it.
+        let share = metersPerDistance * Double(puckTarget) * (tilted ? 1.3 : 1)
+        return max(250, min(2_000, ahead / share))
     }
 
     /// The route from the rider's position onward, so road already ridden drops off the map.
@@ -771,6 +791,8 @@ final class NavigationEngine: ObservableObject {
         return ahead
     }
     private var routeCursor = 0
+    /// Where the next maneuver is, for the marker on the dash map.
+    private var turnPoint: MKMapPoint?
     private var publishedCursor = 0
 
     /// Which way the map faces. GPS course is only valid while moving, so when parked use the

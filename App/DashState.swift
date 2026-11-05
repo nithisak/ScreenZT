@@ -216,6 +216,8 @@ struct DashSnapshot {
     var mapPose: MapPose?
     /// Route ahead of the rider, in MKMapPoint units.
     var mapRoute: [CGPoint] = []
+    /// The next turn's position (MKMapPoint units), marked on the map.
+    var mapTurn: CGPoint?
     /// App on screen; locked, the stream runs at a lower rate.
     var foreground = true
     /// The dash is receiving video, or the phone's dash preview is open: the map is drawn

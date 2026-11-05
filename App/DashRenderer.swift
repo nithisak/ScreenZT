@@ -144,7 +144,7 @@ enum DashRenderer {
         UIGraphicsGetCurrentContext()?.saveGState()
         shape.addClip()
         if let moving {
-            drawCanvas(moving.0, moving.1, route: s.mapRoute, in: rect)
+            drawCanvas(moving.0, moving.1, route: s.mapRoute, turn: s.nav == nil ? nil : s.mapTurn, in: rect)
         } else if let map = s.map {
             UIImage(cgImage: map).draw(in: rect)
         }
@@ -170,7 +170,8 @@ enum DashRenderer {
     }
 
     /// The moving map: the canvas placed for the pose at this very moment, the route on top.
-    private static func drawCanvas(_ canvas: MapCanvas, _ pose: MapPose, route: [CGPoint], in rect: CGRect) {
+    private static func drawCanvas(_ canvas: MapCanvas, _ pose: MapPose, route: [CGPoint], turn: CGPoint?,
+                                   in rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let now = Date()
         let rider = pose.point(at: now)
@@ -197,6 +198,15 @@ enum DashRenderer {
             path.lineWidth = 11 / scale
             routeBlue.setStroke()
             path.stroke()
+        }
+        if let turn {
+            // Where to turn, like the maneuver dot in a car navigator.
+            let r = 9 / scale
+            let c = CGPoint(x: turn.x - rider.x, y: turn.y - rider.y)
+            let dot = UIBezierPath(ovalIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+            UIColor.white.setFill(); dot.fill()
+            dot.lineWidth = 4 / scale
+            turnGreen.setStroke(); dot.stroke()
         }
         ctx.restoreGState()
     }
